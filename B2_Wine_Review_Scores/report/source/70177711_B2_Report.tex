@@ -1,0 +1,132 @@
+\documentclass[conference,a4paper]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{url}
+
+\title{Predicting Wine Critic Scores from Tasting Notes and Metadata (Task B2)}
+
+\author{\IEEEauthorblockN{Samia Zahid}
+\IEEEauthorblockA{70177711 \,|\, BS Robotics and AI \\
+Department of Intelligent Systems, The University of Lahore\\
+GitHub: \url{https://github.com/SamiaaZahid/AI-ML-Assignment}}}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+Wine quality assessment relies heavily on expert sommelier tasting notes alongside structured bottle attributes such as price, grape variety, and region of origin. Automating critic-score prediction from mixed numerical, categorical, and free-text modalities enables scalable quality benchmarking and data-driven wine recommendation. In this work, we evaluate linear, stochastic, and gradient-boosted regression models on the Wine Reviews dataset within a leakage-free \texttt{ColumnTransformer} pipeline. Our main finding is that combining TF-IDF tasting notes with $\log(1+\text{price})$ and categorical metadata achieves the strongest generalization ($\text{MAE} = 1.1478$, $\text{RMSE} = 1.4696$, $R^2 = 0.7741$), outperforming single-modality baselines.
+
+\section{Problem Statement}
+Given an input vector $X = (x_{\text{num}}, x_{\text{cat}}, x_{\text{text}})$ comprising numeric price and review length, categorical origin/winery descriptors, and a free-text tasting note, the objective is to learn a regression function $f(X) \rightarrow y \in [80, 100]$ that predicts the critic's awarded points. This is formulated as a supervised mixed-modality regression task evaluated using Mean Absolute Error (MAE), Root Mean Squared Error (RMSE), and the coefficient of determination ($R^2$). Key constraints include heavily skewed bottle prices, $7.00\%$ missing price entries, target concentration around $85$--$90$ points, and duplicate reviews that cause optimistic leakage if not removed before splitting.
+
+\section{Dataset Used}
+We use the \textit{Wine Reviews} dataset (\texttt{winemag-data-130k-v2.csv}) scraped from Wine Enthusiast and hosted on Kaggle [1]. The raw file contains $129,971$ reviews across $13$ features, including free-text \texttt{description}, numeric \texttt{price} (USD), target \texttt{points}, and categorical fields (\texttt{country}, \texttt{province}, \texttt{variety}, \texttt{winery}, \texttt{taster\_name}). Before splitting, we dropped the redundant index column and removed $9,983$ exact duplicate reviews based on (\texttt{description}, \texttt{title}), retaining $119,988$ unique records. Missing prices were imputed using the training median alongside a binary missingness indicator, while missing categories were filled as \texttt{"Unknown"}.
+
+\section{Dataset Statistics}
+Table~\ref{tab:stats} summarizes the cleaned dataset statistics and split partitions, while Fig.~\ref{fig:eda} illustrates exploratory distributions. Critic scores span $80$--$100$ with a symmetric distribution centered at $88.44 \pm 3.09$. Raw prices are right-skewed (mean $\$35.62$, median $\$25.00$, max $\$3,300.00$), whereas $\log(1+\text{price})$ is approximately normal and correlates strongly with points ($r = 0.6169$). Tasting notes average $40.4$ words (median $40$), with longer reviews tending to receive higher scores.
+
+\begin{table}[t]
+\centering
+\caption{Wine Reviews Dataset Summary and Split Distribution}
+\label{tab:stats}
+\scriptsize
+\begin{tabular}{@{}ll|ll@{}}
+\toprule
+\textbf{Top Country / Variety} & \textbf{Count} & \textbf{Dataset Property} & \textbf{Value} \\ \midrule
+US (Top Country) & 50,457 & Clean Samples & 119,988 \\
+France (2nd Country) & 20,353 & Points (Mean $\pm$ Std) & $88.44 \pm 3.09$ \\
+Italy (3rd Country) & 17,940 & Price Missing (\%) & 8,395 (7.00\%) \\
+Pinot Noir (Top Variety) & 12,278 & Price Median / Mean & \$25.00 / \$35.62 \\
+Chardonnay (2nd Variety) & 10,868 & Corr. (Points vs. $\log P$) & $r = 0.6169$ \\
+Cabernet Sauvignon (3rd) & 8,840 & Mean Description Length & 40.4 words \\
+Train / Val / Test (80/10/10) & 95,990 / 11,999 / 11,999 & Random Seed & 42 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{eda_summary.png}
+\caption{Exploratory analysis of critic points, $\log(1+\text{price})$ relationship, top wine-producing countries, and description word count across score levels.}
+\label{fig:eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+This is a supervised regression problem comparing four model families: (1) a \texttt{DummyRegressor} predicting the training mean as a baseline; (2) \texttt{Ridge} regression, effective for high-dimensional sparse text representations; (3) \texttt{SGDRegressor} with squared-error loss; and (4) \texttt{LGBMRegressor} trained on structured features combined with 100-component TruncatedSVD text projections.
+
+\subsection{Data Split Approach}
+After deduplication, the $119,988$ reviews were partitioned using a fixed random seed (\texttt{SEED=42}) into $80\%$ training ($95,990$), $10\%$ validation ($11,999$), and $10\%$ test ($11,999$) splits. All transformations---median imputation with missingness indicator, \texttt{StandardScaler}, top-50 \texttt{OneHotEncoder} (grouping rare categories as \texttt{"Other"}), and \texttt{TfidfVectorizer}---were wrapped inside a scikit-learn \texttt{ColumnTransformer} fitted strictly on the training set. Hyperparameters were tuned on the validation set, and the test set was evaluated once.
+
+\subsection{Parameter Settings}
+Table~\ref{tab:params} lists the hyperparameter search grid and optimal values selected via validation RMSE on Google Colab (T4 GPU runtime).
+
+\begin{table}[t]
+\centering
+\caption{Hyperparameter Search Space and Selected Values}
+\label{tab:params}
+\scriptsize
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Model / Transformer} & \textbf{Search Range / Setup} & \textbf{Selected} \\ \midrule
+TF-IDF Vectorizer & $\text{ngram}=(1,2)$, sublinear TF & $\text{max\_features}=20,000$ \\
+One-Hot Encoder & Top-N rare category grouping & $\text{max\_categories}=50$ \\
+Ridge Regression & $\alpha \in \{0.5, 1.0, 2.0, 5.0\}$ & $\alpha = 2.0$ \\
+SGDRegressor & $\alpha = 10^{-5}$, $\text{max\_iter}=1000$ & Squared-error loss \\
+LightGBM Regressor & $\text{leaves} \in \{31, 63\}$, $\text{lr} \in \{0.08, 0.1\}$ & $\text{leaves}=63, \text{lr}=0.08$ \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Model Comparison and Feature Ablation}
+Table~\ref{tab:results} reports final test-set metrics across all models and the mandatory feature ablation study. Ridge Regression ($\alpha = 2.0$) achieved the lowest test $\text{MAE}$ ($1.1478$), $\text{RMSE}$ ($1.4696$), and highest $R^2$ ($0.7741$), outperforming LightGBM ($\text{RMSE} = 1.6002$) because L2 regularization preserves fine-grained lexical weights across all $20,000$ TF-IDF n-grams without SVD compression loss. In the ablation study, tasting notes alone ($R^2 = 0.7031$) provide substantially more signal than metadata alone ($R^2 = 0.5696$), while combining both improves $R^2$ by $+0.0710$ over text alone and $+0.2045$ over metadata alone.
+
+\begin{table}[t]
+\centering
+\caption{Final Test Set Evaluation and Mandatory Feature Ablation}
+\label{tab:results}
+\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Model / Ablation Configuration} & \textbf{MAE} & \textbf{RMSE} & \textbf{$R^2$} \\ \midrule
+Mean Baseline & 2.5290 & 3.0923 & 0.0000 \\
+SGDRegressor (Combined) & 1.6703 & 2.8139 & 0.1720 \\
+LightGBM ($\text{leaves}=63$, SVD-100) & 1.2418 & 1.6002 & 0.7322 \\
+\textbf{Ridge Regression ($\alpha=2.0$, Combined)} & \textbf{1.1478} & \textbf{1.4696} & \textbf{0.7741} \\ \midrule
+\textit{Ablation (Ridge):} Metadata Only & 1.5992 & 2.0288 & 0.5696 \\
+\textit{Ablation (Ridge):} Text Only & 1.3228 & 1.6851 & 0.7031 \\
+\textit{Ablation (Ridge):} Combined & 1.1478 & 1.4696 & 0.7741 \\ \bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Error Analysis and Task Questions}
+Evaluating Ridge Regression across score bands (Fig.~\ref{fig:res}) shows lowest errors in dense central bands ($85$--$89$: $\text{MAE}=1.0155$; $90$--$94$: $\text{MAE}=1.2041$) and highest errors at the extremes ($80$--$84$: $\text{MAE}=1.4878$; $95$--$100$: $\text{MAE}=1.8732$). Specifically, $95$--$100$ wines (mean actual $95.66$) are under-predicted at $94.11$, whereas $80$--$84$ wines (mean actual $83.14$) are over-predicted at $84.35$. This reflects \textit{regression toward the mean}: squared-error models shrink predictions toward the global mean ($88.44$) where extreme tail examples are sparse ($n=236$ for $95+$).
+
+Ridge coefficients confirm strong domain alignment: top positive terms include \textit{gorgeous} ($+6.28$), \textit{beautiful} ($+5.72$), \textit{superb} ($+5.71$), \textit{delicious} ($+5.48$), and \textit{complex} ($+5.31$), while negative descriptors include \textit{lacks} ($-6.03$), \textit{sour} ($-4.93$), \textit{odd} ($-4.54$), \textit{strange} ($-4.54$), and \textit{watery} ($-4.29$). Finally, training without deduplication yields artificially inflated test metrics ($\text{MAE}=1.1367$, $\text{RMSE}=1.4503$, $R^2=0.7784$) due to $9,983$ duplicate reviews leaking across splits.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{results_residuals.png}
+\caption{Left: Predicted vs. actual critic scores for Ridge Regression ($\alpha=2.0$). Right: Residual distribution across predicted points.}
+\label{fig:res}
+\end{figure}
+
+\section{Conclusion}
+Combining $\log(1+\text{price})$, categorical wine metadata, and TF-IDF tasting notes achieved $1.1478$ MAE and $0.7741$ $R^2$ with Ridge Regression, substantially outperforming single-modality baselines. Error analysis confirmed higher errors at extreme score bands ($80$--$84$ and $95$--$100$) due to regression toward the mean, while pre-split deduplication prevented optimistic leakage. Future work could incorporate pretrained transformer embeddings (e.g., \texttt{all-MiniLM-L6-v2}) to capture deeper semantic context in tasting notes.
+
+\section*{AI Use Disclosure}
+I used Google Gemini (November 2026) for structuring the scikit-learn \texttt{ColumnTransformer} pipeline, optimizing LightGBM preprocessing runtime, debugging Colab execution, and polishing the LaTeX report wording. The following parts were generated or substantially assisted by AI: boilerplate preprocessing/modeling cells in \texttt{B2\_notebook.ipynb} and the LaTeX layout of this report. I verified this content by executing all notebook cells end-to-end in Google Colab, inspecting all printed metrics and figures, and cross-checking against the assignment guidelines. All experiments, results, and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{wine_kaggle}
+Z. Thoutt, ``Wine Reviews: 130k wine reviews with variety, location, winery, price, and description,'' Kaggle Dataset, 2017. [Online]. Available: \url{https://www.kaggle.com/datasets/zynicide/wine-reviews}
+\bibitem{pedregosa2011scikit}
+F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \textit{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\bibitem{ke2017lightgbm}
+G. Ke et al., ``LightGBM: A highly efficient gradient boosting decision tree,'' in \textit{Proc. NeurIPS}, vol. 30, 2017.
+\end{thebibliography}
+
+\end{document}
