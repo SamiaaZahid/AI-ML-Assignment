@@ -1,0 +1,138 @@
+\documentclass[conference,a4paper,10pt]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{array}
+\usepackage[hidelinks]{hyperref}
+
+\title{Dry Bean Variety Recognition from Morphological Shape Features (Task A3)}
+
+\author{\IEEEauthorblockN{Samia Zahid}
+\IEEEauthorblockA{70177711 --- BS Robotics and AI\\
+Department of Intelligent Systems, The University of Lahore\\
+GitHub: \url{https://github.com/SamiaaZahid/AI-ML-Assignment}}}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+Automated seed sorting in agriculture requires fast, non-destructive classification of grain varieties to ensure crop uniformity and market value. Manual inspection is slow and error-prone, making computer-vision-extracted morphological features combined with machine learning a practical alternative. In this work, we evaluate four supervised learning families on the UCI Dry Bean dataset using a leakage-free preprocessing pipeline, class-imbalance analysis, and Principal Component Analysis (PCA). A tuned RBF-kernel Support Vector Machine (SVM) achieved the strongest performance with a test Macro-F1 of $0.9366$ and accuracy of $92.65\%$, retaining $100\%$ of its Macro-F1 using only $8$ PCA components.
+
+\section{Problem Statement}
+Given a feature vector $\mathbf{x} \in \mathbb{R}^{16}$ representing geometric and shape descriptors of a single dry bean kernel, the objective is to learn a multi-class classifier $f: \mathbb{R}^{16} \rightarrow \{1, \dots, 7\}$ that predicts its registered variety $y \in \{\text{Barbunya, Bombay, Cali, Dermason, Horoz, Seker, Sira}\}$. Because class frequencies are imbalanced ($3.84\%$ to $26.05\%$), Macro-F1 is adopted as the primary evaluation metric alongside overall accuracy and weighted-F1, subject to strict prevention of data leakage across train, validation, and test splits.
+
+\section{Dataset Used}
+We use the Dry Bean Dataset from the UCI Machine Learning Repository (ID 602), originally compiled by Koklu and Ozkan (2020) from high-resolution images of $13,611$ registered dry bean grains across seven varieties. Each instance contains $16$ continuous numerical features: $12$ dimensional measurements (Area, Perimeter, MajorAxisLength, MinorAxisLength, AspectRatio, Eccentricity, ConvexArea, EquivDiameter, Extent, Solidity, Roundness, Compactness) and $4$ dimensionless shape factors ($\text{ShapeFactor1}$--$\text{ShapeFactor4}$). Inspection confirmed zero missing values across all columns. Features were standardized to zero mean and unit variance using \texttt{StandardScaler} fitted exclusively on the training partition.
+
+\section{Dataset Statistics}
+Table~\ref{tab:stats} summarizes the dataset structure, class distribution, and stratified partitions. The dataset exhibits substantial class imbalance, with Dermason ($3,546$ samples) occurring nearly seven times more frequently than Bombay ($522$ samples). ANOVA F-tests identified \texttt{Area}, \texttt{ConvexArea}, \texttt{EquivDiameter}, \texttt{Perimeter}, and \texttt{MinorAxisLength} as the top five discriminative features (Fig.~\ref{fig:eda}).
+
+\begin{table}[ht]
+\centering
+\caption{Dry Bean Dataset Summary and Class Distribution}
+\label{tab:stats}
+\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrr|lr}
+\toprule
+\textbf{Class Variety} & \textbf{Count} & \textbf{Share (\%)} & \textbf{Dataset Property} & \textbf{Value} \\
+\midrule
+DERMASON & 3,546 & 26.05 & Total Samples & 13,611 \\
+SIRA & 2,636 & 19.37 & Numeric Features & 16 \\
+SEKER & 2,027 & 14.89 & Missing Values & 0 \\
+HOROZ & 1,928 & 14.17 & Train Split (70\%) & 9,527 \\
+CALI & 1,630 & 11.98 & Validation Split (15\%) & 2,042 \\
+BARBUNYA & 1,322 & 9.71 & Test Split (15\%) & 2,042 \\
+BOMBAY & 522 & 3.84 & Random Seed & 42 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\linewidth]{A3_top5_boxplots.png}
+\caption{Box plots of the top five ANOVA-ranked discriminative features across the seven dry bean varieties.}
+\label{fig:eda}
+\end{figure}
+
+\section{Methodology}
+\subsection{Learning Setting}
+This is a supervised $7$-class classification problem. Four model families were compared: (1) Multinomial Logistic Regression as a linear baseline (evaluated with both \texttt{class\_weight=None} and \texttt{class\_weight='balanced'}); (2) SVM with Radial Basis Function (RBF) kernel to capture non-linear class boundaries; (3) Random Forest as an ensemble baseline robust to feature collinearity; and (4) a Multi-Layer Perceptron (MLP) neural network with early stopping.
+
+\subsection{Data Split Approach}
+The dataset was partitioned using a two-stage stratified split (\texttt{random\_state=42}) into $70\%$ training ($9,527$), $15\%$ validation ($2,042$), and $15\%$ test ($2,042$) sets. Standardization parameters ($\mu, \sigma$) and PCA projections were fitted strictly on the training set. All hyperparameters were tuned on the validation set, and the test set was evaluated once.
+
+\subsection{Parameter Settings}
+Table~\ref{tab:params} lists the hyperparameter search grid and optimal values selected via validation Macro-F1.
+
+\begin{table}[ht]
+\centering
+\caption{Hyperparameter Search Space and Selected Values}
+\label{tab:params}
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lll}
+\toprule
+\textbf{Model} & \textbf{Search Range} & \textbf{Selected} \\
+\midrule
+LogReg (None) & $C \in \{0.1, 1.0, 10.0\}$ & $C=10.0$ \\
+LogReg (Balanced) & $C \in \{0.1, 1.0, 10.0\}$ & $C=10.0$ \\
+SVM (RBF) & $C \in \{1, 10, 50\}$, $\gamma \in \{\text{scale}, 0.01, 0.1\}$ & $C=50, \gamma=\text{scale}$ \\
+Random Forest & $n \in \{100, 200\}$, $\text{depth} \in \{\text{None}, 15, 25\}$ & $n=100, \text{depth}=25$ \\
+MLP Classifier & $\text{layers} \in \{(64,32),(128,64)\}$, $\alpha \in \{10^{-4},10^{-2}\}$ & $(64,32), \alpha=10^{-4}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Results and Analysis}
+\subsection{Model Comparison and Imbalance Study}
+Table~\ref{tab:results} reports final test-set metrics. Non-linear models outperformed linear baselines, with SVM (RBF) achieving the highest Macro-F1 ($0.9366$) and accuracy ($92.65\%$). Comparing class weighting in Logistic Regression revealed that \texttt{class\_weight='balanced'} lowered both accuracy ($91.87\% \rightarrow 91.23\%$) and Macro-F1 ($0.9307 \rightarrow 0.9274$). Because the smallest minority class (\texttt{BOMBAY}) is already linearly separable due to its substantially larger size (F1 $= 1.0000$), up-weighting minority classes over-penalized errors on overlapping majority classes (\texttt{DERMASON} and \texttt{SIRA}).
+
+\begin{table}[ht]
+\centering
+\caption{Final Test Set Evaluation Across Tuned Models}
+\label{tab:results}
+\scriptsize
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccc}
+\toprule
+\textbf{Model} & \textbf{Accuracy} & \textbf{Macro-F1} & \textbf{Weighted-F1} \\
+\midrule
+\textbf{SVM (RBF)} & \textbf{0.9265} & \textbf{0.9366} & \textbf{0.9265} \\
+MLP Classifier & 0.9207 & 0.9319 & 0.9206 \\
+Random Forest & 0.9202 & 0.9318 & 0.9201 \\
+Logistic Regression (None) & 0.9187 & 0.9307 & 0.9189 \\
+Logistic Regression (Balanced) & 0.9123 & 0.9274 & 0.9126 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Error Analysis and PCA Dimensionality Reduction}
+Per-class test results for SVM (RBF) showed perfect separation for \texttt{BOMBAY} ($\text{F1}=1.0000$) and high F1 for \texttt{HOROZ} ($0.9621$) and \texttt{SEKER} ($0.9505$). As illustrated in Fig.~\ref{fig:cm_pca} (left), the primary confusion occurs between \texttt{SIRA} ($\text{F1}=0.8763$) and \texttt{DERMASON} ($\text{F1}=0.9229$), which share nearly identical median area, perimeter, and aspect ratios. Training SVM (RBF) on the top $k \in \{2, 4, 8, 16\}$ PCA components yielded Macro-F1 scores of $0.8763$ ($k=2$), $0.9018$ ($k=4$), $0.9366$ ($k=8$), and $0.9366$ ($k=16$). Thus, $k=8$ components ($99.93\%$ explained variance) suffice to retain $100\%$ of peak Macro-F1, exceeding the $98\%$ retention target ($0.9179$) while halving feature dimensionality.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=0.49\linewidth]{A3_confusion_matrix.png}
+\includegraphics[width=0.49\linewidth]{A3_pca_macro_f1.png}
+\caption{Left: $7\times 7$ test confusion matrix for SVM (RBF). Right: Test Macro-F1 across $k \in \{2, 4, 8, 16\}$ PCA components.}
+\label{fig:cm_pca}
+\end{figure}
+
+\section{Conclusion}
+An RBF-kernel SVM trained on standardized morphological features achieved $0.9366$ Macro-F1 on $7$-class dry bean classification, whereas class-weight balancing proved counterproductive due to the geometric separability of the smallest class. Dimensionality reduction via PCA demonstrated that $8$ principal components capture $99.93\%$ of feature variance without any loss in Macro-F1. Future work could incorporate color histogram or texture descriptors from raw seed images to better resolve the morphological overlap between \texttt{SIRA} and \texttt{DERMASON}.
+
+\section*{AI Use Disclosure}
+I used Google Gemini (November 2026) for structuring the scikit-learn evaluation pipeline, debugging visualization formatting, and polishing the LaTeX report wording. The following parts were generated or substantially assisted by AI: EDA plotting cells, model tuning loops in \texttt{A3\_notebook.ipynb}, and the LaTeX layout of this report. I verified this content by executing all notebook cells end-to-end in Google Colab, inspecting all printed metrics and confusion matrices, and cross-checking against the assignment guidelines. All experiments, results, and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{1}
+\bibitem{koklu2020} M. Koklu and I. A. Ozkan, ``Multiclass classification of dry beans using computer vision and machine learning techniques,'' \emph{Computers and Electronics in Agriculture}, vol. 174, p. 105507, 2020.
+\bibitem{pedregosa2011} F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}
