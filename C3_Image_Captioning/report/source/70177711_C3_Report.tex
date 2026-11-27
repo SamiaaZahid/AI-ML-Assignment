@@ -1,0 +1,153 @@
+\documentclass[10pt,twocolumn,a4paper]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{amssymb}
+\usepackage{url}
+\usepackage{hyperref}
+
+\title{Image Captioning with a CNN Encoder and an LSTM Decoder (Task C3)}
+
+\author{\IEEEauthorblockN{Samia Zahid}\\
+\IEEEauthorblockA{70177711 --- BS Robotics and AI\\
+Department of Intelligent Systems, The University of Lahore\\
+GitHub: \url{https://github.com/SamiaaZahid/AI-ML-Assignment}}}
+
+\begin{document}
+\maketitle
+
+\section{Introduction}
+Automatic image captioning bridges computer vision and natural language processing by generating a grammatically coherent natural-language sentence that describes the visual content of an image. Unlike fixed-label classification, sequence-to-sequence caption generation requires recognizing objects, attributes, and spatial actions while modeling sequential word dependencies. In this work, we build and evaluate two Merge-architecture CNN-LSTM models on the Flickr8k dataset using frozen ImageNet-pretrained encoders (\textbf{ResNet-50} and \textbf{EfficientNet-B0}) and compare \textbf{Greedy decoding} against \textbf{Beam Search ($k=3, 5$)}. Our main finding is that \textbf{EfficientNet-B0 + Merge LSTM} with Beam Search ($k=3$) achieves the strongest test \textbf{BLEU-4 of 19.18} (\textbf{BLEU-1: 58.08}), outperforming ResNet-50 while halving feature extraction time.
+
+\section{Problem Statement}
+Given an input RGB image $X \in \mathbb{R}^{H \times W \times 3}$, the objective is to generate a discrete word sequence $y = (w_1, w_2, \dots, w_T)$ maximizing conditional likelihood $P(y \mid X) = \prod_{t=1}^{T} P(w_t \mid w_{<t}, X)$. This is formulated as a supervised sequence-to-sequence (image $\rightarrow$ text) task evaluated using Corpus \textbf{BLEU-1 through BLEU-4} against five human reference captions per test image, alongside distinct generated words and qualitative error analysis. Key challenges include vocabulary sparsity, exposure bias during autoregressive decoding, and safe high-frequency template generation.
+
+\section{Dataset Used}
+We use the \textbf{Flickr8k} dataset (\texttt{adityajn105/flickr8k}) hosted on Kaggle [1], containing \textbf{8,091} images paired with \textbf{5} crowdsourced English captions per image (\textbf{40,455} captions total). Captions were lowercased, stripped of punctuation and non-alphabetic characters, and framed with \texttt{<start>} and \texttt{<end>} tokens. Images were resized to $224 \times 224$ and normalized using ImageNet channel statistics prior to CNN feature extraction.
+
+\begin{table}[t]
+\centering
+\caption{Flickr8k Dataset Summary and Image-Level Split Distribution}
+\label{tab:stats}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lc|lc@{}}
+\toprule
+\textbf{Top Training Tokens} & \textbf{Count} & \textbf{Dataset Property} & \textbf{Value} \\
+\midrule
+\textit{a} (Top Token) & 47,007 & Valid Images / Captions & 8,091 / 40,455 \\
+\textit{in} (2nd Token) & 14,059 & Caption Length (Mean / Med.) & 10.81 / 10.0 \\
+\textit{the} (3rd Token) & 13,601 & Length (Min / Max / 95th) & 1 / 36 / 18.0 \\
+\textit{on} (4th Token) & 8,054 & Vocab (Before / After $\text{freq}\ge 5$) & 7,399 / 2,551 \\
+\textit{is} (5th Token) & 6,963 & Train Images / Captions & 6,000 / 30,000 \\
+\textit{dog} (Top Noun) & 5,981 & Val Images / Captions & 1,000 / 5,000 \\
+\textit{man} (2nd Noun) & 5,331 & Test Images / Captions & 1,091 / 5,455 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{c3_eda.png}
+\caption{Caption word-length distribution (left) and top-15 most frequent training tokens (right) on Flickr8k.}
+\label{fig:eda}
+\end{figure}
+
+\section{Dataset Statistics}
+Table~\ref{tab:stats} summarizes the dataset statistics and split partitions, while Fig.~\ref{fig:eda} illustrates caption length and token frequency distributions. Caption lengths average $10.81$ words (median $10.0$, 95th percentile $18.0$, max $36$). Constructing the vocabulary strictly on the training split with a minimum frequency threshold of 5 reduced unique tokens from $7,399$ to $2,551$ (including \texttt{<pad>}, \texttt{<start>}, \texttt{<end>}, and \texttt{<unk>}).
+
+\section{Methodology}
+\subsection{Learning Setting}
+This is a supervised sequence-to-sequence image-to-text task comparing two \textbf{Merge-architecture} encoder-decoder models implemented in PyTorch [2]: (1) \textbf{Model 1 (ResNet-50 + Merge LSTM)} [3], where a frozen ImageNet-pretrained ResNet-50 extracts a 2,048-D feature vector projected via $\text{Dropout}(0.5) \rightarrow \text{Linear}(2048, 256) \rightarrow \text{ReLU}$ and summed at every time step with a 256-unit LSTM over 256-D word embeddings, followed by a two-layer MLP head over the 2,551-token vocabulary; and (2) \textbf{Model 2 (EfficientNet-B0 + Merge LSTM)} [4], which replaces the encoder with a frozen EfficientNet-B0 backbone (1,280-D vector) into the identical Merge LSTM decoder.
+
+\subsection{Data Split Approach}
+To prevent data leakage across multiple captions of the same photograph, all 8,091 images were partitioned at the \textbf{image level} using a fixed random seed ($\text{SEED}=42$) into \textbf{6,000} training ($30,000$ captions), \textbf{1,000} validation ($5,000$ captions), and \textbf{1,091} test ($5,455$ captions) splits. The token vocabulary was fitted exclusively on the training split, and the test set was evaluated once.
+
+\subsection{Parameter Settings}
+Table~\ref{tab:params} lists all model, training, and decoding hyperparameters executed on Google Colab (\textbf{Tesla T4 GPU}). Frozen CNN features were cached once in \texttt{eval()} mode ($83.6$\,s for ResNet-50; $45.3$\,s for EfficientNet-B0).
+
+\begin{table}[t]
+\centering
+\caption{Hyperparameter Search Space and Selected Settings}
+\label{tab:params}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}lll@{}}
+\toprule
+\textbf{Component / Model} & \textbf{Search Range / Setup} & \textbf{Selected} \\
+\midrule
+Sequence / Vocab & $\text{max\_len}=35$, $\text{min\_freq}=5$ & $V=2,551$ (\texttt{<pad>} ignored) \\
+Merge LSTM Decoder & Embed/Hidden $\in \{128, 256\}$ & $\text{dim}=256$, $\text{Dropout}=0.5$ \\
+Optimizer \& Clipping & Adam, $\text{lr}\in \{5\text{e-}4, 1\text{e-}3\}$ & $\text{lr}=10^{-3}$, $\text{clip}=5.0$ \\
+Training Schedule & Batch $128$, max $20$ epochs & Early stop ($p=3$); M1: $83.0$\,s, M2: $79.6$\,s \\
+Decoding Strategy & Greedy ($k=1$), Beam $k\in \{3,5\}$ & Beam $k=3$ ($\alpha=0.7$) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Final Test-Set Corpus BLEU-1..4 and Vocabulary Diversity (1,091 Images)}
+\label{tab:results}
+\resizebox{\linewidth}{!}{%
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+\textbf{Model} & \textbf{Decoding} & \textbf{BLEU-1} & \textbf{BLEU-2} & \textbf{BLEU-3} & \textbf{BLEU-4} & \textbf{Distinct} & \textbf{Avg Len} \\
+\midrule
+Model 1: ResNet-50 & Greedy ($k=1$) & 53.59 & 36.12 & 23.82 & 15.72 & 383 & 11.95 \\
+Model 1: ResNet-50 & Beam ($k=3$) & 57.03 & 39.12 & 26.51 & 17.94 & 387 & 11.06 \\
+Model 1: ResNet-50 & Beam ($k=5$) & 57.86 & 39.88 & 27.11 & 18.34 & 378 & 10.60 \\
+\midrule
+Model 2: EfficientNet-B0 & Greedy ($k=1$) & 56.22 & 38.66 & 25.81 & 17.28 & 360 & 10.71 \\
+Model 2: EfficientNet-B0 & \textbf{Beam ($k=3$)} & \textbf{58.08} & \textbf{40.81} & \textbf{28.15} & \textbf{19.18} & 365 & 10.33 \\
+Model 2: EfficientNet-B0 & Beam ($k=5$) & 57.60 & 40.43 & 27.85 & 18.99 & 355 & 10.09 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{c3_loss_curves.png}
+\caption{Training and validation cross-entropy loss curves for ResNet-50 (left) and EfficientNet-B0 (right).}
+\label{fig:loss}
+\end{figure}
+
+\section{Results and Analysis}
+\subsection{Quantitative Comparison and Decoding Study}
+Table~\ref{tab:results} reports final test-set Corpus BLEU-1..4 scores across all 1,091 test images, while Fig.~\ref{fig:loss} shows smooth training and validation convergence (best validation losses: $2.6997$ at epoch 18 for ResNet-50; $2.7220$ at epoch 19 for EfficientNet-B0). EfficientNet-B0 outperforms ResNet-50 across every decoding strategy, achieving the highest overall \textbf{BLEU-4 of 19.18} with Beam Search ($k=3$).
+
+\subsection{Error Analysis and Task Questions}
+\begin{itemize}
+    \item \textbf{Does Beam Search Improve BLEU or Make Captions Generic?} Beam search ($k=3$) yields substantial BLEU-4 gains over greedy decoding ($+2.22$ for ResNet-50; $+1.90$ for EfficientNet-B0) by avoiding locally suboptimal word choices. However, widening to $k=5$ reduces distinct generated words ($387 \rightarrow 378$ for M1; $365 \rightarrow 355$ for M2) and shortens average caption length ($10.33 \rightarrow 10.09$ for M2), slightly lowering EfficientNet-B0 BLEU-4 ($19.18 \rightarrow 18.99$) because larger beams favor shorter, safer high-probability phrases.
+    \item \textbf{Why Safe, Repetitive Captions Occur:} Across 2,551 vocabulary words, models use only 355--387 distinct tokens ($<15.2\%$). Cross-entropy loss rewards high-frequency priors (\textit{dog}: 5,981, \textit{man}: 5,331, \textit{white}: 3,017), causing models to default to frequent templates such as \textit{``a brown dog is running through the snow''}.
+    \item \textbf{Qualitative Examples and Failure Modes (Fig.~\ref{fig:examples}):} Good predictions accurately capture dominant subjects in clear scenes (e.g., \texttt{3165750962}: \textit{``a brown dog is running through the snow''}; \texttt{2319197581}: \textit{``a white dog is running through the snow''}). Poor predictions fail on rare contexts, counting, and clothing-color priors: in \texttt{3632258003} (men digging in salt), M1 hallucinates \textit{``a man in a red shirt''}; in \texttt{3046431231} (women in Star Trek costumes), models revert to frequent \textit{``white shirt''}/\textit{``red shirt''} templates; and in \texttt{3569755200} (two young women laughing), M1 miscounts (\textit{``a woman''}) and hallucinates a \textit{``waterfall''}.
+\end{itemize}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\linewidth]{c3_examples.png}
+\caption{Qualitative test predictions (Beam $k=3$): top row shows three high-BLEU successes; bottom row shows three failure cases.}
+\label{fig:examples}
+\end{figure}
+
+\section{Conclusion}
+Pairing frozen EfficientNet-B0 visual features with a Merge LSTM decoder and Beam Search ($k=3$) achieved \textbf{19.18 BLEU-4} on Flickr8k, outperforming ResNet-50 while cutting feature extraction time nearly in half. Error analysis revealed that global pooled image vectors discard spatial layout, leading to counting mistakes and reliance on frequent color/clothing templates. Future work should incorporate spatial attention over convolutional feature grids and self-critical sequence training.
+
+\section*{AI Use Disclosure}
+I used Google Gemini (November 2026) for structuring the PyTorch CNN feature-caching and Merge-LSTM beam-search pipeline, debugging evaluation formatting, and polishing the LaTeX report wording. The following parts were generated or substantially assisted by AI: boilerplate dataset/decoding cells in \texttt{C3\_notebook.ipynb} and the LaTeX layout of this report. I verified this content by executing all notebook cells end-to-end on Google Colab (Tesla T4 GPU), inspecting all printed metrics and figures, and cross-checking against the assignment guidelines. All experiments, results, and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{9}
+\bibitem{hodosh2013flickr8k}
+M. Hodosh, P. Young, and J. Hockenmaier, ``Framing image description as a ranking task: Data, models and evaluation metrics,'' \textit{J. Artif. Intell. Res.}, vol. 47, pp. 853--899, 2013.
+\bibitem{paszke2019pytorch}
+A. Paszke et al., ``PyTorch: An imperative style, high-performance deep learning library,'' in \textit{Proc. NeurIPS}, vol. 32, 2019.
+\bibitem{he2016resnet}
+K. He, X. Zhang, S. Ren, and J. Sun, ``Deep residual learning for image recognition,'' in \textit{Proc. IEEE CVPR}, 2016, pp. 770--778.
+\bibitem{tan2019efficientnet}
+M. Tan and Q. Le, ``EfficientNet: Rethinking model scaling for convolutional neural networks,'' in \textit{Proc. ICML}, 2019, pp. 6105--6114.
+\end{thebibliography}
+
+\end{document}
