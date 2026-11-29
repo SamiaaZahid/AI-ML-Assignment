@@ -1,0 +1,136 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{array}
+
+\begin{document}
+
+\title{Breast Cancer Diagnosis from Cell-Nucleus Measurements (Task A1)}
+
+\author{\IEEEauthorblockN{Samia Zahid}
+\IEEEauthorblockA{70177711 $\cdot$ BS Robotics and AI \\
+Department of Intelligent Systems, The University of Lahore \\
+GitHub: https://github.com/SamiaaZahid/AI-ML-Assignment}}
+
+\maketitle
+
+\section{Introduction}
+Early and accurate discrimination between benign and malignant breast tumors is critical in clinical oncology, where missed malignancies (false negatives) carry substantially higher patient risk than false positives. Automated diagnostic models trained on cell-nucleus measurements from fine-needle aspirate (FNA) biopsies provide objective, scalable decision support. In this work, we evaluate regularized linear, kernel-based, and tree-ensemble classifiers on the Breast Cancer Wisconsin (Diagnostic) dataset within a leakage-free \texttt{scikit-learn} pipeline. Our main finding is that both $L_2$-regularized Logistic Regression and Radial Basis Function Support Vector Machine (SVM-RBF) achieve a held-out test ROC-AUC of $0.9960$, while lowering the Logistic Regression probability threshold from $0.50$ to $0.49$ raises malignant recall from $0.9286$ to $0.9524$ ($\text{F1} = 0.9639$) with zero additional false positives.
+
+\section{Problem Statement}
+Given an input feature vector $X \in \mathbb{R}^{30}$ comprising continuous cell-nucleus morphometric descriptors, the objective is to learn a binary classification function $f(X) \rightarrow y \in \{0, 1\}$, where $y = 1$ denotes a malignant tumor and $y = 0$ denotes a benign mass. Because diagnostic errors are asymmetric in clinical cost, performance is evaluated using Accuracy, Precision, Malignant Recall, F1-score, and ROC-AUC, alongside probability threshold calibration to satisfy a sensitivity constraint of $\text{Recall} \ge 0.95$. Key challenges include substantial scale disparities across features, strong multicollinearity among geometric measurements ($|r| > 0.90$), and preventing data leakage during feature standardization.
+
+\section{Dataset Used}
+We use the Breast Cancer Wisconsin (Diagnostic) dataset originally compiled by Wolberg et al. \cite{wolberg1995breast} and accessed via \texttt{scikit-learn} \cite{pedregosa2011scikit}. The dataset contains $569$ patient records with zero missing values across $30$ real-valued features computed from digitized FNA images of breast masses. For each of ten fundamental nuclear characteristics---radius, texture, perimeter, area, smoothness, compactness, concavity, concave points, symmetry, and fractal dimension---the dataset records the mean, standard error, and worst (largest) value. To ensure recall and F1-score directly quantify malignancy detection, default labels were inverted so Malignant $= 1$ and Benign $= 0$.
+
+\begin{table}[t]
+\centering
+\caption{Breast Cancer Dataset Summary and Split Distribution}
+\label{tab:dataset}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lc|lc}
+\toprule
+\textbf{Class / Partition} & \textbf{Count} & \textbf{Dataset Property} & \textbf{Value} \\
+\midrule
+Benign (Class 0) & 357 (62.7\%) & Total Samples & 569 \\
+Malignant (Class 1) & 212 (37.3\%) & Input Features & 30 (0 missing) \\
+Training Set (80\%) & 455 & Mean Area ($\mu \pm \sigma$) & $654.89 \pm 351.91$ \\
+Held-Out Test Set (20\%) & 114 & Mean Radius ($\mu \pm \sigma$) & $14.13 \pm 3.52$ \\
+CV Folds (Stratified) & 5 & Collinear Pairs ($|r| > 0.90$) & 21 pairs \\
+Random Seed & 42 & Positive Class Target & Malignant (1) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{A1_eda_overview.png}
+\caption{Exploratory analysis of the Wisconsin Breast Cancer dataset: (A) horizontal diagnosis class distribution ($n = 569$), (B) violin-box class separation for \textit{mean concave points}, and (C) lower-triangle Pearson correlation matrix across the ten mean nucleus features.}
+\label{fig:eda}
+\end{figure}
+
+\section{Dataset Statistics}
+Table~\ref{tab:dataset} summarizes the dataset properties and stratified partitions, while Fig.~\ref{fig:eda} illustrates class distribution, feature separation, and pairwise correlations. Malignant cases account for $212$ samples ($37.3\%$) and benign cases account for $357$ samples ($62.7\%$). Feature magnitudes vary by orders of magnitude: \textit{mean area} spans $143.50$ to $2501.00$ ($\mu = 654.89 \pm 351.91$), whereas \textit{mean concave points} spans $0.0000$ to $0.2012$ ($\mu = 0.0489 \pm 0.0388$), requiring standardization prior to linear or kernel modeling. Pairwise Pearson correlation identifies $21$ feature pairs exceeding $|r| > 0.90$, led by \textit{mean perimeter}--\textit{mean radius} ($r = 0.9979$), \textit{mean area}--\textit{mean radius} ($r = 0.9874$), and \textit{mean area}--\textit{mean perimeter} ($r = 0.9865$).
+
+\section{Methodology}
+
+\subsection{Learning Setting}
+This is a supervised binary classification task comparing three distinct model families: (1) $L_2$-regularized Logistic Regression as an interpretable linear baseline; (2) Support Vector Machine with a Radial Basis Function kernel (SVM-RBF) to capture non-linear decision boundaries; and (3) Random Forest as a non-parametric ensemble of decision trees.
+
+\subsection{Data Split Approach}
+The $569$ samples were partitioned using a stratified $80/20$ train/test split (\texttt{SEED = 42}) into $455$ training and $114$ held-out test records, preserving the $37.3\%$ malignant prevalence in both splits. To eliminate data leakage, \texttt{StandardScaler} and each estimator were encapsulated inside a \texttt{scikit-learn} \texttt{Pipeline} \cite{pedregosa2011scikit}, ensuring scaling means and variances were computed strictly on training folds during 5-fold stratified cross-validation (\texttt{GridSearchCV}). The held-out test set was evaluated strictly once after tuning.
+
+\subsection{Parameter Settings}
+Table~\ref{tab:hyperparams} lists the hyperparameter search grids and optimal values selected via 5-fold stratified cross-validation ROC-AUC on Google Colab.
+
+\begin{table}[t]
+\centering
+\caption{Hyperparameter Search Space and Selected Values}
+\label{tab:hyperparams}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lll}
+\toprule
+\textbf{Model / Step} & \textbf{Search Range / Setup} & \textbf{Selected} \\
+\midrule
+StandardScaler & Zero mean, unit variance (in Pipeline) & Fold-fitted \\
+Logistic Regression & $C \in \{0.01, 0.1, 1.0, 10.0\}$, $L_2$ penalty & $C = 1.0$ \\
+SVM (RBF Kernel) & $C \in \{0.1, 1.0, 10.0, 50.0\}$, $\gamma \in \{\text{scale}, 0.01, 0.001\}$ & $C = 10.0, \gamma = 0.01$ \\
+Random Forest & $\text{trees} \in \{100, 200\}$, $\text{depth} \in \{\text{None}, 5, 10\}$ & $\text{trees} = 100, \text{depth} = 10$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Final Test Set Evaluation, Threshold Study, and Collinearity Ablation}
+\label{tab:results}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Model / Config} & \textbf{CV AUC} & \textbf{Acc.} & \textbf{Prec.} & \textbf{Rec.} & \textbf{F1 / AUC} \\
+\midrule
+Logistic Reg. ($\tau = 0.50$) & $0.9958 \pm 0.0047$ & $0.9649$ & $0.9750$ & $0.9286$ & $0.9512 / \mathbf{0.9960}$ \\
+SVM (RBF, $\tau = 0.50$) & $0.9954 \pm 0.0053$ & $\mathbf{0.9825}$ & $\mathbf{1.0000}$ & $\mathbf{0.9524}$ & $\mathbf{0.9756} / \mathbf{0.9960}$ \\
+Random Forest ($\tau = 0.50$) & $0.9890 \pm 0.0068$ & $0.9737$ & $\mathbf{1.0000}$ & $0.9286$ & $0.9630 / 0.9929$ \\
+\midrule
+LR Tuned ($\tau = 0.49$) & --- & $0.9737$ & $0.9756$ & $\mathbf{0.9524}$ & $\mathbf{0.9639} / 0.9960$ \\
+LR Reduced ($20$ feat.) & --- & $0.9737$ & $\mathbf{1.0000}$ & $0.9286$ & $0.9630 / 0.9944$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Results and Analysis}
+
+\subsection{Model Comparison and Feature Ablation}
+Table~\ref{tab:results} reports 5-fold cross-validation ROC-AUC and held-out test metrics across all classifiers. Logistic Regression achieved the highest mean CV ROC-AUC ($0.9958 \pm 0.0047$) and tied SVM-RBF on held-out test ROC-AUC ($0.9960$), while SVM-RBF obtained the highest default-threshold test accuracy ($0.9825$), precision ($1.0000$), recall ($0.9524$), and F1-score ($0.9756$). In the multicollinearity ablation study, dropping $10$ redundant features with $|r| > 0.90$ reduced dimensionality from $30$ to $20$ features while preserving Logistic Regression recall ($0.9286$), eliminating the single false positive ($\text{Precision} = 1.0000$, $\text{F1} = 0.9630$), and incurring only a negligible $0.0016$ shift in ROC-AUC ($0.9944$).
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{A1_roc_and_cm.png}
+\caption{Diagnostic evaluation on the held-out test set: (A) Precision-Recall curves across all three classifiers, (B) probability threshold calibration sweep for Logistic Regression achieving $\text{Recall} \ge 0.95$ at $\tau = 0.49$, and (C) calibrated confusion matrix ($\text{FN} = 2, \text{FP} = 1$).}
+\label{fig:roc}
+\end{figure}
+
+\subsection{Error Analysis and Task Questions}
+Inspecting Logistic Regression errors at the default $0.50$ cutoff reveals $3$ false negatives and $1$ false positive ($\text{Recall} = 0.9286$, $\text{Precision} = 0.9750$). As shown in Fig.~\ref{fig:roc}, lowering the probability threshold to $\tau = 0.49$ satisfies the clinical sensitivity requirement ($\text{Recall} \ge 0.95$), reducing false negatives from $3$ to $2$ ($\text{Recall} = 0.9524$) without adding any false positives ($\text{FP} = 1$, $\text{Precision} = 0.9756$, $\text{F1} = 0.9639$). Standardized Logistic Regression coefficients confirm strong morphological alignment: the top predictors of malignancy are \textit{worst texture} ($|\beta| = 1.4341$), \textit{radius error} ($1.2333$), \textit{worst symmetry} ($1.0613$), \textit{mean concave points} ($0.9528$), and \textit{worst concavity} ($0.9114$).
+
+\section{Conclusion}
+Regularized Logistic Regression and SVM-RBF both achieved $0.9960$ test ROC-AUC on the Wisconsin Breast Cancer Diagnostic dataset within leakage-free preprocessing pipelines. Calibrating the Logistic Regression decision threshold to $0.49$ boosted malignant recall to $0.9524$ while preserving $0.9756$ precision, and pruning $10$ collinear features ($|r| > 0.90$) yielded a compact $20$-feature model with $0.9630$ F1-score. Future work should validate probability calibration on multi-institutional biopsy cohorts.
+
+\section*{AI Use Disclosure}
+I used Google Gemini (November 2026) for structuring the leakage-free \texttt{scikit-learn} \texttt{Pipeline} workflow, refining threshold sweep and collinearity ablation code, and formatting the IEEE LaTeX manuscript. The following parts were generated or substantially assisted by AI: boilerplate evaluation code in \texttt{A1\_notebook.ipynb} and the LaTeX layout of this report. I verified this content by executing all notebook cells end-to-end in Google Colab, inspecting all printed metrics and figures, and cross-checking against the assignment guidelines. All experiments, results, and analysis in this report were produced and checked by me, and I take full responsibility for this work.
+
+\begin{thebibliography}{00}
+\bibitem{wolberg1995breast} W. H. Wolberg, W. N. Street, and O. L. Mangasarian, ``Breast Cancer Wisconsin (Diagnostic),'' UCI Machine Learning Repository, 1995.
+\bibitem{street1993nuclear} W. N. Street, W. H. Wolberg, and O. L. Mangasarian, ``Nuclear feature extraction for breast tumor diagnosis,'' in \textit{Proc. IS\&T/SPIE Int. Symp. Electronic Imaging}, vol. 1905, 1993, pp. 861--870.
+\bibitem{pedregosa2011scikit} F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \textit{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}
