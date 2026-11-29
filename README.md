@@ -1,6 +1,7 @@
 # AI-101 Machine Learning Assignment (70177711)
 
-**Student Name:** Samia Zahid | **ID:** 70177711 | **Program:** BS Robotics and AI  Section C
+**Student Name:** Samia Zahid | **ID:** 70177711 |
+**Program:** BS Robotics and AI  Section C
 **Course:** Introduction to Artificial Intelligence (AI-101) — Fall 2026  
 
 ## Graded Tasks Attempted (One per Pool)
