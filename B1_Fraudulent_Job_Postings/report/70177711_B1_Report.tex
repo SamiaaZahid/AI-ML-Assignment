@@ -7,20 +7,21 @@
 \usepackage{multirow}
 \usepackage{hyperref}
 \usepackage{xcolor}
+\usepackage[T1]{fontenc}
 
 \begin{document}
 
-\title{Multimodal Detecting Fraudulent Job Postings \\  (Task B1)}
+\title{Multimodal Fraud Detection in Online Job Postings \\ (Task B1)}
 
 \author{\IEEEauthorblockN{Samia Zahid}
 \IEEEauthorblockA{70177711 $\cdot$ BS Robotics and AI \\
 Department of Intelligent Systems, The University of Lahore \\
-GitHub: https://github.com/SamiaaZahid/AI-ML-Assignment}}
+GitHub: \url{https://github.com/SamiaaZahid/AI-ML-Assignment}}}
 
 \maketitle
 
 \begin{abstract}
-Fraudulent job advertisements pose serious financial and privacy risks on online recruitment platforms, yet they represent a small minority of listings. Analyzing the Employment Scam Aegean Dataset ($n = 17,880$ postings, $866$ fraudulent or $4.84\%$), we combine explicit missingness indicators, structural and stylistic text metrics, one-hot categorical encodings, and $20,000$-dimensional sublinear word uni-/bi-gram TF-IDF features under a stratified $70/15/15$ train/validation/test split. Decision thresholds ($\tau^*$) are tuned exclusively on the validation set to maximize fraud-class F1. Across four class-weighted classifiers—Logistic Regression, Calibrated Linear SVM, Random Forest, and LightGBM—threshold-tuned LightGBM on the combined multimodal representation achieves the top test F1 of $0.8800$ and PR-AUC of $0.9521$ ($\tau^* = 0.305$, precision $0.9167$, recall $0.8462$). Modality ablation shows that multimodal fusion outperforms structured-only modeling by $+0.0988$ F1 ($+0.0693$ PR-AUC) and text-only TF-IDF by $+0.0229$ F1 ($+0.0346$ PR-AUC).
+Fraudulent job advertisements pose serious financial and privacy risks on online recruitment platforms, yet they represent a small minority of listings. Analyzing the Employment Scam Aegean Dataset ($n = 17,880$ postings, $866$ fraudulent or $4.84\%$), we combine explicit missingness indicators, structural and stylistic text metrics, one-hot categorical encodings, and $20,000$-dimensional sublinear word uni-/bi-gram TF-IDF features under a stratified $70/15/15$ train/validation/test split. Decision thresholds ($\tau^*$) are tuned exclusively on the validation set to maximize fraud-class F1. Across four class-weighted classifiers---Logistic Regression, Calibrated Linear SVM, Random Forest, and LightGBM---threshold-tuned LightGBM on the combined multimodal representation achieves the top test F1 of $0.8800$ and PR-AUC of $0.9521$ ($\tau^* = 0.305$, precision $0.9167$, recall $0.8462$). Modality ablation shows that multimodal fusion outperforms structured-only modeling by $+0.0988$ F1 ($+0.0693$ PR-AUC) and text-only TF-IDF by $+0.0229$ F1 ($+0.0346$ PR-AUC).
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -28,13 +29,13 @@ Job scam detection, class imbalance, multimodal learning, TF-IDF, precision-reca
 \end{IEEEkeywords}
 
 \section{Introduction and Exploratory Analysis}
-Online job boards aggregate millions of listings where deceptive postings solicit personal data, advance fees, or off-platform phishing. The benchmark dataset contains $17,880$ job records across $17$ input attributes and a binary target (`fraudulent`), with only $866$ fraudulent listings ($4.84\%$) versus $17,014$ legitimate listings ($95.16\%$).
+Online job boards aggregate millions of listings where deceptive postings solicit personal data, advance fees, or off-platform phishing. The benchmark dataset contains $17,880$ job records across $17$ input attributes and a binary target (\texttt{fraudulent}), with only $866$ fraudulent listings ($4.84\%$) versus $17,014$ legitimate listings ($95.16\%$).
 
-\begin{table}[htbp]
+\begin{table}[!t]
 \caption{Missingness Asymmetry, Fraud Rates, and Text Length Summary}
 \label{tab:b1_eda}
 \centering
-\resizebox{\columnwidth}{!}{
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{llrr}
 \toprule
 \textbf{Attribute / Slice} & \textbf{Category / Metric} & \textbf{Real (0)} & \textbf{Fraud (1)} \\
@@ -45,8 +46,8 @@ Online job boards aggregate millions of listings where deceptive postings solici
 \texttt{employment\_type} & Missing Rate (\%) & 18.98 & \textbf{27.83} \\
 \texttt{salary\_range} & Missing Rate (\%) & 84.45 & 74.25 \\
 \midrule
-\texttt{has\_company\_logo} & Fraud Rate: Logo = 0 ($n=3,660$) & \multicolumn{2}{c}{\textbf{15.93\%}} \\
-\texttt{has\_company\_logo} & Fraud Rate: Logo = 1 ($n=14,220$) & \multicolumn{2}{c}{1.99\%} \\
+\texttt{has\_company\_logo} & Logo = 0 ($n=3,660$) Fraud Rate & \multicolumn{2}{c}{\textbf{15.93\%}} \\
+\texttt{has\_company\_logo} & Logo = 1 ($n=14,220$) Fraud Rate & \multicolumn{2}{c}{1.99\%} \\
 \midrule
 \texttt{employment\_type} & Part-time / Missing Fraud Rate & \multicolumn{2}{c}{9.28\% / 6.94\%} \\
 \texttt{employment\_type} & Full-time / Contract Fraud Rate & \multicolumn{2}{c}{4.22\% / 2.89\%} \\
@@ -54,13 +55,13 @@ Online job boards aggregate millions of listings where deceptive postings solici
 Concatenated Text & Median Chars / Words & 2560.5 / 355.0 & 1656.5 / 224.5 \\
 Concatenated Text & Mean Chars / Words & 2700.6 / 379.5 & 2078.6 / 282.3 \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
 }
 \end{table}
 
-Table~\ref{tab:b1_eda} and Fig.~\ref{fig:b1_eda} highlight three strong structural patterns. First, missingness itself is strongly asymmetric: `company_profile` is absent in $67.78\%$ of fraudulent postings compared to only $15.99\%$ of legitimate ones, while `required_experience` ($50.23\%$ vs. $38.88\%$) and `employment_type` ($27.83\%$ vs. $18.98\%$) are also omitted more frequently in scams. Second, postings lacking a company logo exhibit a $15.93\%$ fraud rate versus $1.99\%$ when a logo is present, and part-time ($9.28\%$) or missing employment type ($6.94\%$) listings carry elevated fraud risk. Third, fraudulent postings tend to be shorter (median $224.5$ words vs. $355.0$ words for legitimate postings), often relying on brief pitches rather than detailed role specifications.
+Table~\ref{tab:b1_eda} and Fig.~\ref{fig:b1_eda} highlight three strong structural patterns. First, missingness itself is strongly asymmetric: \texttt{company\_profile} is absent in $67.78\%$ of fraudulent postings compared to only $15.99\%$ of legitimate ones, while \texttt{required\_experience} ($50.23\%$ vs. $38.88\%$) and \texttt{employment\_type} ($27.83\%$ vs. $18.98\%$) are also omitted more frequently in scams. Second, postings lacking a company logo exhibit a $15.93\%$ fraud rate versus $1.99\%$ when a logo is present, and part-time ($9.28\%$) or missing employment type ($6.94\%$) listings carry elevated fraud risk. Third, fraudulent postings tend to be shorter (median $224.5$ words vs. $355.0$ words for legitimate postings), often relying on brief pitches rather than detailed role specifications.
 
-\begin{figure*}[t]
+\begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{B1_eda_overview.png}
 \caption{Exploratory analysis of EMSCAD job postings ($n = 17,880$): (A) missingness rates across incomplete columns for legitimate vs. fraudulent listings, (B) fraud prevalence across employment types, and (C) log-word count distributions per class.}
@@ -70,33 +71,33 @@ Table~\ref{tab:b1_eda} and Fig.~\ref{fig:b1_eda} highlight three strong structur
 \section{Feature Engineering and Experimental Setup}
 To capture both metadata gaps and lexical cues without data leakage, we construct a multimodal feature pipeline:
 \begin{enumerate}
-    \item \textbf{Structured \& Stylistic Signals:} Binary flags (`telecommuting`, `has_company_logo`, `has_questions`), explicit missingness indicators (`miss_*` across seven incomplete fields), log word/character counts per text field, uppercase letter ratio, digit ratio, exclamation count, and one-hot encoded categoricals (`country` extracted from `location`, `employment_type`, `required_experience`, `required_education`, `industry`, `function`).
-    \item \textbf{Text Representation:} Concatenated `title`, `company_profile`, `description`, `requirements`, and `benefits` are cleaned of HTML tags and normalized, then encoded via a $20,000$-feature sublinear TF-IDF vectorizer (`ngram_range=(1, 2)`, English stop-word removal).
+    \item \textbf{Structured \& Stylistic Signals:} Binary flags (\texttt{telecommuting}, \texttt{has\_company\_logo}, \texttt{has\_questions}), explicit missingness indicators (\texttt{miss\_*} across seven incomplete fields), log word/character counts per text field, uppercase letter ratio, digit ratio, exclamation count, and one-hot encoded categoricals (\texttt{country} extracted from \texttt{location}, \texttt{employment\_type}, \texttt{required\_experience}, \texttt{required\_education}, \texttt{industry}, \texttt{function}).
+    \item \textbf{Text Representation:} Concatenated \texttt{title}, \texttt{company\_profile}, \texttt{description}, \texttt{requirements}, and \texttt{benefits} are cleaned of HTML tags and normalized, then encoded via a $20,000$-feature sublinear TF-IDF vectorizer (\texttt{ngram\_range=(1, 2)}, English stop-word removal).
 \end{enumerate}
 
 We apply a stratified $70/15/15$ split ($\text{SEED}=42$), yielding $12,516$ training ($606$ fraud), $2,682$ validation ($130$ fraud), and $2,682$ test ($130$ fraud) postings. Four class-weighted models are evaluated: Logistic Regression ($C=2.0$), Calibrated Linear SVM ($C=0.5$), Random Forest ($300$ trees, max depth $25$), and LightGBM ($400$ estimators, learning rate $0.05$, $31$ leaves). For each model, decision threshold $\tau^*$ maximizing fraud-class F1 is tuned strictly on the validation set before single-pass test evaluation.
 
 \section{Results, Ablation, and Diagnostic Analysis}
 
-\begin{table}[htbp]
+\begin{table}[!t]
 \caption{Test Performance (Validation-Tuned $\tau^*$) and Modality Ablation}
 \label{tab:b1_results}
 \centering
-\resizebox{\columnwidth}{!}{
+\resizebox{\columnwidth}{!}{%
 \begin{tabular}{llccccccc}
 \toprule
 \textbf{Set / Modality} & \textbf{Model} & $\boldsymbol{\tau^*}$ & \textbf{Prec} & \textbf{Rec} & \textbf{F1} & \textbf{PR-AUC} & \textbf{ROC-AUC} & \textbf{Acc} \\
 \midrule
-Combined & Logistic Regression & 0.827 & 0.9009 & 0.7692 & 0.8299 & 0.9277 & 0.9906 & 0.9847 \\
-Combined & Calibrated Linear SVM & 0.444 & 0.9292 & 0.8077 & 0.8642 & 0.9420 & 0.9910 & 0.9877 \\
-Combined & Random Forest & 0.600 & 0.8295 & 0.5615 & 0.6697 & 0.8193 & 0.9825 & 0.9732 \\
+Combined & LogReg & 0.827 & 0.9009 & 0.7692 & 0.8299 & 0.9277 & 0.9906 & 0.9847 \\
+Combined & Cal. SVM & 0.444 & 0.9292 & 0.8077 & 0.8642 & 0.9420 & 0.9910 & 0.9877 \\
+Combined & Rand. Forest & 0.600 & 0.8295 & 0.5615 & 0.6697 & 0.8193 & 0.9825 & 0.9732 \\
 \textbf{Combined} & \textbf{LightGBM} & \textbf{0.305} & \textbf{0.9167} & \textbf{0.8462} & \textbf{0.8800} & \textbf{0.9521} & \textbf{0.9958} & \textbf{0.9888} \\
 \midrule
-Structured-Only & LightGBM & 0.532 & 0.7937 & 0.7692 & 0.7812 & 0.8828 & 0.9793 & 0.9791 \\
-Text-Only (TF-IDF) & LightGBM & 0.236 & 0.8605 & 0.8538 & 0.8571 & 0.9175 & 0.9873 & 0.9862 \\
-\textbf{Combined Multimodal} & \textbf{LightGBM} & \textbf{0.305} & \textbf{0.9167} & \textbf{0.8462} & \textbf{0.8800} & \textbf{0.9521} & \textbf{0.9958} & \textbf{0.9888} \\
+Struct-Only & LightGBM & 0.532 & 0.7937 & 0.7692 & 0.7812 & 0.8828 & 0.9793 & 0.9791 \\
+Text-Only & LightGBM & 0.236 & 0.8605 & 0.8538 & 0.8571 & 0.9175 & 0.9873 & 0.9862 \\
+\textbf{Combined} & \textbf{LightGBM} & \textbf{0.305} & \textbf{0.9167} & \textbf{0.8462} & \textbf{0.8800} & \textbf{0.9521} & \textbf{0.9958} & \textbf{0.9888} \\
 \bottomrule
-\end{tabular}
+\end{tabular}%
 }
 \end{table}
 
@@ -104,14 +105,14 @@ Text-Only (TF-IDF) & LightGBM & 0.236 & 0.8605 & 0.8538 & 0.8571 & 0.9175 & 0.98
 
 \textbf{Effect of Combining Text and Structured Features:} As shown in Table~\ref{tab:b1_results} and Fig.~\ref{fig:b1_diag}A, combining structured metadata/missingness features with TF-IDF text outperforms either modality alone. Relative to Structured-Only LightGBM ($\text{F1}=0.7812$, $\text{PR-AUC}=0.8828$), the combined model improves F1 by $+0.0988$ ($+9.88$ percentage points) and PR-AUC by $+0.0693$. Relative to Text-Only TF-IDF ($\text{F1}=0.8571$, $\text{PR-AUC}=0.9175$), fusion improves F1 by $+0.0229$ ($+2.29$ percentage points) and PR-AUC by $+0.0346$, boosting precision from $0.8605$ to $0.9167$ by filtering out ambiguous text pitches that have verified company profiles and logos.
 
-\begin{figure*}[t]
+\begin{figure*}[!t]
 \centering
 \includegraphics[width=\textwidth]{B1_evaluation_diagnostics.png}
 \caption{Diagnostic evaluation on the held-out test set ($n = 2,682$): (A) precision-recall curves across models and feature modalities, (B) LightGBM confusion matrix ($\text{TN}=2542$, $\text{FP}=10$, $\text{FN}=20$, $\text{TP}=110$), and (C) top fraud-indicative log-odds signals.}
 \label{fig:b1_diag}
 \end{figure*}
 
-On the test set, LightGBM identifies $110$ of $130$ fraudulent postings ($\text{TP}=110$, $\text{FN}=20$) with only $10$ false alarms among $2,552$ legitimate postings ($\text{TN}=2542$, $\text{FP}=10$, Fig.~\ref{fig:b1_diag}B). Discriminative signals (Fig.~\ref{fig:b1_diag}C) include external link/URL tokens (`link url`, `link`), income/payment hooks (`money`, `earn`, `timejob`, `data entry`), specific recurring scam patterns (`aptitude staffing`, `accion`, `novation`, `leveraging career`), and regional anomalies (`country_MY`), demonstrating why joint lexical and structural modeling is effective for recruitment fraud screening.
+On the test set, LightGBM identifies $110$ of $130$ fraudulent postings ($\text{TP}=110$, $\text{FN}=20$) with only $10$ false alarms among $2,552$ legitimate postings ($\text{TN}=2542$, $\text{FP}=10$, Fig.~\ref{fig:b1_diag}B). Discriminative signals (Fig.~\ref{fig:b1_diag}C) include external link/URL tokens (\texttt{link url}, \texttt{link}), income/payment hooks (\texttt{money}, \texttt{earn}, \texttt{timejob}, \texttt{data entry}), specific recurring scam patterns (\texttt{aptitude staffing}, \texttt{accion}, \texttt{novation}, \texttt{leveraging career}), and regional anomalies (\texttt{country\_MY}), demonstrating why joint lexical and structural modeling is effective for recruitment fraud screening.
 
 \begin{thebibliography}{00}
 \bibitem{vidros2017} S. Vidros, C. Kolias, G. Kambourakis, and L. Akoglu, ``Automatic detection of online recruitment frauds: Characteristics, methods, and a public dataset,'' \textit{Future Internet}, vol. 9, no. 1, p. 6, 2017.
