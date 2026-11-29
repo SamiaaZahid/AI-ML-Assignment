@@ -1,0 +1,155 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xcolor}
+
+\definecolor{tealaccent}{HTML}{2A9D8F}
+\definecolor{slateaccent}{HTML}{1D3557}
+
+\begin{document}
+
+\title{Predicting Concrete Compressive Strength \\  (Task A2)}
+
+\author{\IEEEauthorblockN{Samia Zahid}
+\IEEEauthorblockA{70177711 $\cdot$ BS Robotics and AI \\
+Department of Intelligent Systems, The University of Lahore \\
+GitHub: https://github.com/SamiaaZahid/AI-ML-Assignment}}
+
+\maketitle
+
+\begin{abstract}
+Standard laboratory testing of concrete compressive strength requires a 28-day curing period, delaying structural quality control. Using the UCI Concrete Compressive Strength dataset ($n = 1,030$ mix designs, $8$ raw inputs, target range $2.33$--$82.60\text{ MPa}$), we evaluate four supervised regression architectures—Linear Regression, Polynomial + Ridge Regression, Gradient Boosting Regressor, and a Multi-Layer Perceptron (\texttt{MLPRegressor})—under a reproducible 80/20 split and 5-fold cross-validation. Incorporating two domain-engineered predictors—the water-to-cement ratio ($\text{water}/\text{cement}$) and logarithmic curing age ($\ln(\text{age})$)—reduces Linear Regression test RMSE by $3.234\text{ MPa}$ (raising $R^2$ from $0.6275$ to $0.8329$) and improves every model family. Tuned Gradient Boosting on the 10-feature set achieves the strongest generalization with a 5-fold CV RMSE of $4.774 \pm 0.419\text{ MPa}$, test MAE of $2.736\text{ MPa}$, test RMSE of $4.082\text{ MPa}$, and test $R^2$ of $0.9353$. Residual stratification and permutation importance identify $\text{water}/\text{cement}$ ($+8.628\text{ MPa}$ RMSE on shuffle) and curing age ($+5.191\text{ MPa}$) as primary strength drivers, with peak prediction variance occurring in the standard 8--28 day transition window.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Concrete compressive strength, non-linear regression, feature engineering, Abrams' law, gradient boosting, residual diagnostics.
+\end{IEEEkeywords}
+
+\section{Introduction and Dataset Overview}
+Concrete is a heterogeneous composite whose hardened compressive strength depends on binder hydration kinetics, capillary porosity, and aggregate packing. Because destructive cylinder testing at 28 days creates bottlenecks in civil construction, accurate predictive models enable rapid mix optimization. We investigate the UCI Concrete Compressive Strength benchmark ($1,030$ samples, $0$ missing values, $25$ duplicate mix records retained as distinct batch replicates) comprising seven ingredient masses ($\text{kg/m}^3$) and curing duration (days).
+
+\begin{table}[htbp]
+\caption{Exploratory Summary Statistics, Skewness, and Target Correlations ($n = 1,030$)}
+\label{tab:eda_summary}
+\centering
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Feature} & \textbf{Mean} & \textbf{Std} & \textbf{Min} & \textbf{Median} & \textbf{Max} & \textbf{Skew / $r$} \\
+\midrule
+Cement ($\text{kg/m}^3$) & 281.17 & 104.51 & 102.00 & 272.90 & 540.00 & 0.51 / +0.50 \\
+Blast-Furnace Slag & 73.90 & 86.28 & 0.00 & 22.00 & 359.40 & 0.80 / +0.13 \\
+Fly Ash ($\text{kg/m}^3$) & 54.19 & 64.00 & 0.00 & 0.00 & 200.10 & 0.54 / -0.11 \\
+Water ($\text{kg/m}^3$) & 181.57 & 21.36 & 121.75 & 185.00 & 247.00 & 0.07 / -0.29 \\
+Superplasticizer & 6.20 & 5.97 & 0.00 & 6.35 & 32.20 & 0.91 / +0.37 \\
+Coarse Aggregate & 972.92 & 77.75 & 801.00 & 968.00 & 1145.00 & -0.04 / -0.16 \\
+Fine Aggregate & 773.58 & 80.18 & 594.00 & 779.51 & 992.60 & -0.25 / -0.17 \\
+Curing Age (days) & 45.66 & 63.17 & 1.00 & 28.00 & 365.00 & \textbf{3.27} / +0.33 \\
+\midrule
+\textbf{Strength (MPa)} & \textbf{35.82} & \textbf{16.71} & \textbf{2.33} & \textbf{34.44} & \textbf{82.60} & \textbf{0.42 / 1.00} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Table~\ref{tab:eda_summary} summarizes the distribution of all eight inputs and the compressive strength target ($\mu = 35.82 \pm 16.71\text{ MPa}$). Curing age exhibits severe positive skewness ($\gamma_1 = 3.269$; median $28\text{ days}$, maximum $365\text{ days}$), reflecting dense sampling at standard 3-, 7-, 14-, and 28-day checkpoints alongside sparse long-term specimens. Cement content shows the strongest positive linear correlation with strength ($r = +0.4978$), followed by superplasticizer ($r = +0.3661$) and age ($r = +0.3289$), whereas mixing water exhibits a clear negative association ($r = -0.2896$).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{A2_eda_overview.png}
+\caption{Exploratory data analysis across $1,030$ concrete specimens: (A) severe right-skewness of curing age ($\text{skew} = 3.27$), (B) Pearson correlation ranking across raw and domain-engineered predictors, and (C) non-linear logarithmic strength gain across curing age stratified by water-to-cement ratio.}
+\label{fig:eda_overview}
+\end{figure*}
+
+\section{Methodology and Feature Engineering}
+To capture physical mix chemistry, we construct two domain-motivated features prior to train/test splitting:
+\begin{equation}
+\text{water\_cement\_ratio} = \frac{\text{Water}}{\text{Cement}}, \qquad \text{log\_age} = \ln(\text{Age}).
+\end{equation}
+Abrams' law establishes that concrete strength is inversely proportional to an exponential function of the water-to-cement ratio, while cement hydration follows logarithmic growth over time. As shown in Fig.~\ref{fig:eda_overview}B, engineering these terms elevates linear correlation magnitude substantially ($\text{log\_age}$ achieves $r = +0.56$ and $\text{water\_cement\_ratio}$ achieves $r = -0.50$, outperforming every raw input).
+
+The dataset is partitioned into $824$ training ($80\%$) and $206$ held-out test ($20\%$) samples using a fixed random seed ($\text{SEED} = 42$). All standardization (\texttt{StandardScaler}), polynomial expansion, and model fitting steps are encapsulated inside \texttt{scikit-learn} \texttt{Pipeline} wrappers to prevent data leakage during 5-fold cross-validation (\texttt{KFold}, $k=5$). Four model families are trained on both the Raw ($8$-feature) and Engineered ($10$-feature) sets:
+\begin{enumerate}
+    \item \textbf{Linear Regression:} Ordinary least squares baseline.
+    \item \textbf{Polynomial + Ridge Regression:} Degree-$d \in \{2,3\}$ expansion with $L_2$ penalty $\alpha \in \{0.1, 1, 10, 50\}$; CV selects $d=3, \alpha=10.0$.
+    \item \textbf{Gradient Boosting Regressor:} Tree ensemble tuned over learning rate, depth, and estimators; CV selects $\text{lr}=0.1$, $\text{max\_depth}=4$, $n_{\text{estimators}}=300$.
+    \item \textbf{MLPRegressor:} Two-hidden-layer neural network with ReLU activations and early stopping; CV selects hidden layers $(100, 50)$ and $\alpha=1.0$.
+\end{enumerate}
+
+\section{Experimental Results and Ablation}
+Table~\ref{tab:model_comparison} presents 5-fold CV RMSE ($\mu \pm \sigma$) alongside held-out test MAE, RMSE, and $R^2$ across both feature representations.
+
+\begin{table}[htbp]
+\caption{Model Comparison Without (Raw 8) vs. With (Engineered 10) Features}
+\label{tab:model_comparison}
+\centering
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{llcccc}
+\toprule
+\textbf{Features} & \textbf{Model} & \textbf{CV RMSE} & \textbf{Test MAE} & \textbf{Test RMSE} & \textbf{Test $R^2$} \\
+\midrule
+Raw (8) & Linear Regression & $10.628 \pm 0.477$ & 7.745 & 9.797 & 0.6275 \\
+Raw (8) & Polynomial + Ridge & $6.221 \pm 0.514$ & 4.929 & 7.092 & 0.8048 \\
+Raw (8) & Gradient Boosting & $4.933 \pm 0.413$ & 2.756 & 4.240 & 0.9302 \\
+Raw (8) & MLPRegressor & $6.025 \pm 0.590$ & 4.280 & 5.763 & 0.8711 \\
+\midrule
+Eng. (10) & Linear Regression & $7.060 \pm 0.528$ & 5.295 & 6.563 & 0.8329 \\
+Eng. (10) & Polynomial + Ridge & $4.861 \pm 0.518$ & 4.074 & 5.777 & 0.8705 \\
+\textbf{Eng. (10)} & \textbf{Gradient Boosting} & $\mathbf{4.774 \pm 0.419}$ & \textbf{2.736} & \textbf{4.082} & \mathbf{0.9353} \\
+Eng. (10) & MLPRegressor & $5.287 \pm 0.524$ & 3.761 & 5.130 & 0.8979 \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\textbf{Why Linear Regression Under-Performs:} On raw features, Linear Regression attains only $R^2 = 0.6275$ ($\text{RMSE} = 9.797\text{ MPa}$). This failure stems directly from violating the \textit{linearity and additivity assumptions} of ordinary least squares: concrete strength grows logarithmically rather than linearly with curing age (Fig.~\ref{fig:eda_overview}C) and depends multiplicatively on binder-to-water ratios and pozzolanic interactions (slag and fly ash reacting with calcium hydroxide), which an additive hyperplane cannot represent.
+
+\textbf{Did Engineered Features Help Every Model?} Yes—every architecture improved across all metrics when $\text{water\_cement\_ratio}$ and $\text{log\_age}$ were introduced, though the magnitude of gain varied sharply by model inductive bias:
+\begin{itemize}
+    \item \textit{Parametric linear/polynomial models} benefited most dramatically: Linear Regression RMSE dropped by $-3.234\text{ MPa}$ ($+0.2054$ $R^2$) and Polynomial + Ridge dropped by $-1.315\text{ MPa}$ ($+0.0657$ $R^2$), because explicit ratio and logarithmic transforms supply non-linear basis functions unavailable to raw linear combinations.
+    \item \textit{Neural networks (\texttt{MLPRegressor})} gained $-0.633\text{ MPa}$ in RMSE ($R^2: 0.8711 \rightarrow 0.8979$), as pre-computed ratios ease gradient optimization on a moderate $824$-sample training set.
+    \item \textit{Gradient Boosting} showed a modest but consistent gain ($-0.158\text{ MPa}$ RMSE, $R^2: 0.9302 \rightarrow 0.9353$), because axis-aligned decision trees already approximate monotonic transforms of individual features, yet explicit oblique ratios ($\text{water}/\text{cement}$) eliminate staircase split approximations.
+\end{itemize}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{A2_diagnostics_and_importance.png}
+\caption{Diagnostic evaluation of the best model (Gradient Boosting on engineered features): (A) predicted vs. actual strength parity with $\pm 10\text{ MPa}$ tolerance envelope, (B) residuals vs. predicted strength, and (C) permutation feature importance measured by mean test RMSE increase on feature shuffling.}
+\label{fig:diagnostics}
+\end{figure*}
+
+\section{Diagnostic Analysis and Engineering Insights}
+Fig.~\ref{fig:diagnostics} illustrates parity, residual dispersion, and permutation feature importance for the top Gradient Boosting model ($\text{Test MAE} = 2.736\text{ MPa}$, $\text{RMSE} = 4.082\text{ MPa}$). Virtually all test predictions fall tightly within the $\pm 10\text{ MPa}$ band (Fig.~\ref{fig:diagnostics}A), with homoscedastic residuals centered near zero across low- and high-strength regimes (Fig.~\ref{fig:diagnostics}B).
+
+\begin{table}[htbp]
+\caption{Gradient Boosting Test Error Stratified by Curing Age Regime}
+\label{tab:age_errors}
+\centering
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{lccc}
+\toprule
+\textbf{Curing Age Regime} & \textbf{Test Samples} & \textbf{MAE (MPa)} & \textbf{RMSE (MPa)} \\
+\midrule
+Young ($1\text{--}7\text{ days}$) & 56 & 2.640 & 3.610 \\
+\textbf{Standard ($8\text{--}28\text{ days}$)} & \textbf{91} & \textbf{3.089} & \textbf{4.855} \\
+Mature ($29\text{--}90\text{ days}$) & 29 & 2.356 & 2.985 \\
+Long-Term ($>90\text{ days}$) & 30 & 2.209 & 3.159 \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\textbf{Error Stratification and Engineering Takeaways:} Stratifying test residuals by curing regime (Table~\ref{tab:age_errors}) reveals that the largest errors occur in the \textit{Standard ($8\text{--}28\text{ day}$)} curing window ($\text{MAE} = 3.089\text{ MPa}$, $\text{RMSE} = 4.855\text{ MPa}$), followed by \textit{Young ($1\text{--}7\text{ day}$)} specimens ($\text{MAE} = 2.640\text{ MPa}$, $\text{RMSE} = 3.610\text{ MPa}$), whereas mature mixes ($>28\text{ days}$) stabilize below $2.36\text{ MPa}$ MAE. Physically, the $1\text{--}28\text{ day}$ window spans rapid pozzolanic activation where supplementary cementitious materials (slag and fly ash) hydrate at highly variable rates depending on curing temperature and superplasticizer dispersion—factors unobserved in tabular mix weights. Permutation importance (Fig.~\ref{fig:diagnostics}C) confirms that $\text{water\_cement\_ratio}$ ($+8.628\text{ MPa}$ RMSE penalty when shuffled) is the single most critical predictor, followed by curing age ($+5.191\text{ MPa}$), blast-furnace slag ($+3.690\text{ MPa}$), and $\text{log\_age}$ ($+3.590\text{ MPa}$). For structural engineers, this validates strict water-to-cement ratio control alongside slag-to-cement proportioning as the primary levers for achieving target design strength reliably.
+
+\begin{thebibliography}{00}
+\bibitem{yeh1998} I.-C. Yeh, ``Modeling of strength of high-performance concrete using artificial neural networks,'' \textit{Cement and Concrete Research}, vol. 28, no. 12, pp. 1797--1808, 1998.
+\bibitem{abrams1918} D. A. Abrams, ``Design of concrete mixtures,'' Structural Materials Research Laboratory, Lewis Institute, Chicago, Bulletin 1, 1918.
+\bibitem{pedregosa2011} F. Pedregosa et al., ``Scikit-learn: Machine learning in Python,'' \textit{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+\end{thebibliography}
+
+\end{document}
