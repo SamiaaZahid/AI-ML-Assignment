@@ -1,4 +1,4 @@
-﻿# AI-101 Machine Learning Assignment (70177711)
+# AI-101 Machine Learning Assignment (70177711)
 
 - **Student Name:** Samia Zahid
 - **SAP ID:** 70177711
