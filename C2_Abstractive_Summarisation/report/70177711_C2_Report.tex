@@ -1,0 +1,116 @@
+﻿\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage[T1]{fontenc}
+
+\begin{document}
+
+\title{Abstractive Summarisation of BBC News Articles (Task C2)}
+
+\author{\IEEEauthorblockN{Samia Zahid}
+\IEEEauthorblockA{70177711 $\cdot$ BS Robotics and AI \\
+Department of Intelligent Systems, The University of Lahore \\
+GitHub: \url{https://github.com/SamiaaZahid/AI-ML-Assignment}}}
+
+\maketitle
+
+\begin{abstract}
+Extreme summarisation requires condensing full-length news articles into single, concise, and syntactically coherent headlines or summaries that frequently introduce phrasing beyond the opening sentence. Using a fixed subset of \texttt{EdinburghNLP/xsum} comprising $19{,}997$ training articles (sampled from $20{,}000$), $1{,}000$ validation articles, and $1{,}000$ test articles on CUDA GPU hardware, we analyze corpus length distributions, compression ratios, and novel bigram rates. We benchmark a deterministic \textbf{Lead-1} baseline against a custom \textbf{Bidirectional LSTM with Bahdanau Attention} (Model 1) and a fine-tuned \textbf{\texttt{t5-small}} encoder--decoder model (Model 2). On the $1{,}000$-article test set, Lead-1 achieves $15.87\%$ ROUGE-1, $1.47\%$ ROUGE-2, and $11.86\%$ ROUGE-L; Model 1 improves these to $19.35\%$ ROUGE-1, $3.56\%$ ROUGE-2, and $16.76\%$ ROUGE-L; and Model 2 achieves the strongest performance with $25.87\%$ ROUGE-1, $6.13\%$ ROUGE-2, and $20.38\%$ ROUGE-L at an average generated length of $17.04$ words.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Abstractive summarisation, XSum, Bahdanau attention, Bidirectional LSTM, T5-small, ROUGE, novel bigrams, compression ratio.
+\end{IEEEkeywords}
+
+\section{Introduction}
+News summarisation ranges from extractive selection of salient sentences to abstractive generation that paraphrases and synthesizes core events across an entire document. The \texttt{EdinburghNLP/xsum} dataset presents a particularly demanding benchmark because each reference summary is a single sentence capturing the central takeaway of a BBC news article rather than a multi-sentence highlight reel. Consequently, relying solely on the opening sentence often misses broader narrative context or key outcomes located later in the article.
+
+In this study (Task C2, SAP ID \texttt{70177711}), we investigate extreme abstractive summarisation across three progressive systems: (i) an extractive \textbf{Lead-1} baseline, (ii) a sequence-to-sequence \textbf{Bidirectional LSTM with Bahdanau Attention} trained from scratch with a $12{,}004$-token vocabulary, and (iii) a pre-trained \textbf{\texttt{t5-small}} Transformer fine-tuned with the \texttt{"summarize: "} prompt prefix. We evaluate both quantitative lexical overlap (ROUGE-1, ROUGE-2, and ROUGE-L) and qualitative failure modes such as token repetition, syntactic truncation, and factual drift.
+
+\section{Dataset Sampling and Corpus Characteristics}
+We sample subsets from \texttt{EdinburghNLP/xsum} using a fixed random seed (\texttt{42}) and normalize whitespace across documents and summaries, yielding $19{,}997$ valid training pairs, $1{,}000$ validation pairs, and $1{,}000$ test pairs. Table~\ref{tab:corpus_stats} summarizes word-level length statistics, compression ratio (summary word count divided by article word count), and novel bigram percentages across splits.
+
+\begin{table}[!t]
+\centering
+\caption{XSum Subset Word Length, Compression, and Novel Bigram Statistics}
+\label{tab:corpus_stats}
+\begin{tabular}{@{}lc@{}}
+\toprule
+\textbf{Corpus Metric} & \textbf{Observed Value} \\
+\midrule
+Subset Sizes (Train / Val / Test) & $19{,}997$ / $1{,}000$ / $1{,}000$ \\
+Train Article Words (Mean / Median / P95) & $369.98$ / $295.0$ / $920.0$ \\
+Train Summary Words (Mean / Median / P95) & $21.10$ / $21.0$ / $29.0$ \\
+Mean Compression Ratio (Summary / Article) & $0.1014$ \\
+Novel Bigrams (Train / Val / Test) & $83.16\%$ / $83.08\%$ / $83.75\%$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Two structural properties stand out in Table~\ref{tab:corpus_stats}. First, articles have a mean length of $369.98$ words and a 95th percentile of $920.0$ words, whereas summaries average only $21.10$ words (median $21.0$, P95 $29.0$), giving a mean compression ratio of $0.1014$. Second, over $83\%$ of summary bigrams across all splits ($83.16\%$ train, $83.08\%$ validation, $83.75\%$ test) do not appear as contiguous bigrams in the corresponding source article. This confirms that XSum summaries are strongly abstractive and require synthesis rather than simple sentence extraction.
+
+\section{Methodology}
+\subsection{Lead-1 Extractive Baseline}
+The \textbf{Lead-1} baseline splits each article at sentence boundaries, extracts the first sentence, and caps output length at $45$ words when needed. While fast and leak-free, Lead-1 often introduces background exposition or secondary actors from the opening line rather than the main news takeaway.
+
+\subsection{Model 1: Bidirectional LSTM with Bahdanau Attention}
+Model 1 uses a word/punctuation tokenizer capped at $256$ source tokens and $32$ target tokens, constructing a vocabulary of $12{,}004$ tokens (including \texttt{<pad>}, \texttt{<unk>}, \texttt{<bos>}, \texttt{<eos>}, and frequent tokens with frequency $\ge 2$). A bidirectional LSTM encodes source embeddings ($192$-dim embeddings, $256$-dim hidden states per direction) and projects final forward and backward hidden and cell states into a $256$-dim decoder state. At each decoding step, additive (Bahdanau) attention computes alignment scores over masked encoder states ($-10^4$ mask in float32 to prevent half-precision overflow) and feeds the context vector and previous token into an \texttt{LSTMCell}, projecting concatenated representations over the $12{,}004$-token vocabulary. Model 1 is trained for $4$ epochs with \texttt{AdamW} ($\text{lr}=1.5\times 10^{-3}$, weight decay $10^{-4}$), scheduled teacher forcing, gradient norm clipping at $1.0$, and cross-entropy loss ignoring \texttt{<pad>}.
+
+\subsection{Model 2: Fine-Tuned \texttt{t5-small}}
+Model 2 initializes from pre-trained \texttt{t5-small} and prepends \texttt{"summarize: "} to each article (maximum source length $256$, target length $36$). Padding tokens in target labels are set to \texttt{-100}. We fine-tune for $2$ epochs using \texttt{AdamW} ($\text{lr}=3\times 10^{-4}$, weight decay $0.01$), gradient norm clipping at $1.0$, and mixed-precision training on GPU. Test summaries are generated with beam search (\texttt{num\_beams=4}, \texttt{no\_repeat\_ngram\_size=3}, \texttt{early\_stopping=True}, \texttt{max\_new\_tokens=36}).
+
+\section{Experimental Results and Discussion}
+\subsection{Training Dynamics and ROUGE Comparison}
+Model 1 trained across $4$ epochs in approximately $81.7$--$82.5\text{ s}$ per epoch, with training cross-entropy loss decreasing from $6.0437$ (Epoch 1) to $5.3013$ (Epoch 2), $5.0841$ (Epoch 3), and $4.9662$ (Epoch 4), while validation loss improved from $6.7720$ to $6.5563$, $6.4502$, and $6.2925$. Despite steady convergence, the gap between training and validation loss indicates moderate overfitting to frequent training patterns and vocabulary truncation (\texttt{<unk>} suppression during decoding).
+
+Fine-tuning \texttt{t5-small} for $2$ epochs ($76.8\text{ s}$ for Epoch 1 and $80.9\text{ s}$ for Epoch 2) reduced training loss from $3.4540$ to $3.1229$ and validation loss from $3.0653$ to $2.9966$, benefiting from pre-trained subword representations and self-attention over long contexts. Figure~\ref{fig:c2_results} illustrates the loss progression and test ROUGE comparison, and Table~\ref{tab:rouge_results} reports exact test scores on all $1{,}000$ XSum test articles.
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=\linewidth]{../figures/C2_loss_and_rouge_comparison.png}
+\caption{Task C2 training and validation cross-entropy loss curves (left) and test set ROUGE-1, ROUGE-2, and ROUGE-L F1 scores across Lead-1, Model 1 (LSTM+Attn), and Model 2 (\texttt{t5-small}) on $1{,}000$ XSum test articles (right).}
+\label{fig:c2_results}
+\end{figure}
+
+\begin{table}[!t]
+\centering
+\caption{Test Set ROUGE Scores (\%) and Average Generated Word Length (1,000 XSum Articles)}
+\label{tab:rouge_results}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model} & \textbf{ROUGE-1} & \textbf{ROUGE-2} & \textbf{ROUGE-L} & \textbf{Avg. Words} \\
+\midrule
+Lead-1 Baseline & $15.87$ & $1.47$ & $11.86$ & $21.08$ \\
+Model 1 (LSTM+Attn) & $19.35$ & $3.56$ & $16.76$ & $19.33$ \\
+Model 2 (\texttt{t5-small}) & $\mathbf{25.87}$ & $\mathbf{6.13}$ & $\mathbf{20.38}$ & $17.04$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Model 1 outperforms Lead-1 by $+3.48$ ROUGE-1, $+2.09$ ROUGE-2, and $+4.90$ ROUGE-L points, while matching target conciseness closely ($19.33$ words vs.\ $21.08$ for Lead-1 and $21.10$ mean train summary length). Model 2 achieves the highest scores across all metrics ($25.87$ ROUGE-1, $6.13$ ROUGE-2, $20.38$ ROUGE-L), improving over Model 1 by $+6.52$ ROUGE-1 and $+2.57$ ROUGE-2 points with a tighter average length of $17.04$ words.
+
+\subsection{Qualitative Error Analysis}
+Inspecting generated outputs across the five qualitative test examples highlights distinct error modes:
+\begin{itemize}
+\item \textbf{Lead-1 Extractive Bias:} In Example 1 (M62 minibus crash), Example 3 (Florida lagoon incident), and Example 4 (Northern Ireland agricultural/trade meeting), Lead-1 copies the opening sentence verbatim, which introduces peripheral names or setup details rather than the core summary outcome (such as trauma recovery support, the Disney World lighthouse memorial, or the upcoming China return visit).
+\item \textbf{Model 1 Repetition and Frequency Collapse:} Because Model 1 decodes greedily over a word-level vocabulary without n-gram blocking, it frequently repeats high-frequency articles and prepositions or loops phrases (e.g., \texttt{"a woman who was a a woman who was a..."} in Example 1 and \texttt{"a man who killed in a in a..."} in Example 3). In Example 5, it captures a football transfer context (\texttt{"league have signed midfielder..."}) but substitutes an incorrect name and duration.
+\item \textbf{Model 2 Abstractive Fluency vs.\ Factual Hallucination:} Model 2 produces grammatically fluent, headline-like summaries (e.g., \texttt{"A young boy has been killed in a sand attack in Florida..."} in Example 3 and \texttt{"Blackpool have signed former England captain John Allsop..."} in Example 5), but exhibits factual inaccuracies when details are ambiguous or outside its truncated window—such as misstating the cause of injury in Example 1, altering the restoration scope in Example 2, or inventing \texttt{"John Allsop"} in Example 5. Furthermore, setting \texttt{max\_new\_tokens=36} occasionally cuts off the final phrase mid-sentence.
+\end{itemize}
+
+\section{Conclusion and Future Work}
+On $1{,}000$ XSum test articles, fine-tuned \texttt{t5-small} with beam search and trigram repetition blocking ($25.87\%$ ROUGE-1, $6.13\%$ ROUGE-2, $20.38\%$ ROUGE-L) substantially outperforms both the attention-equipped Bidirectional LSTM ($19.35\%$ ROUGE-1) and the Lead-1 baseline ($15.87\%$ ROUGE-1). High novel bigram rates ($>83\%$) and short summary targets ($\approx 21$ words) make XSum sensitive to repetition and factual hallucination. Future improvements include training \texttt{t5-small} for additional epochs with longer target budgets, applying length penalties or nucleus/beam tuning, and incorporating factual consistency verification or coverage mechanisms.
+
+\begin{thebibliography}{00}
+\bibitem{narayan2018xsum} S. Narayan, S. B. Cohen, and M. Lapata, ``Don't Give Me the Details, Just the Summary! Topic-Aware Convolutional Neural Networks for Extreme Summarization,'' in \emph{Proc. EMNLP}, 2018, pp. 1797--1807.
+\bibitem{bahdanau2015nmt} D. Bahdanau, K. Cho, and Y. Bengio, ``Neural Machine Translation by Jointly Learning to Align and Translate,'' in \emph{Proc. ICLR}, 2015.
+\bibitem{raffel2020t5} C. Raffel \emph{et al.}, ``Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer,'' \emph{J. Mach. Learn. Res.}, vol. 21, no. 140, pp. 1--67, 2020.
+\bibitem{lin2004rouge} C.-Y. Lin, ``ROUGE: A Package for Automatic Evaluation of Summaries,'' in \emph{Text Summarization Branches Out}, ACL, 2004, pp. 74--81.
+\end{thebibliography}
+
+\end{document}
