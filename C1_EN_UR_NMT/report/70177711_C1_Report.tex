@@ -1,0 +1,141 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xcolor}
+\usepackage[T1]{fontenc}
+
+\begin{document}
+
+\title{English-to-Urdu Neural Machine Translation (Task C1)}
+
+\author{\IEEEauthorblockN{Samia Zahid}
+\IEEEauthorblockA{70177711 $\cdot$ BS Robotics and AI \\
+Department of Intelligent Systems, The University of Lahore \\
+GitHub: \url{https://github.com/SamiaaZahid/AI-ML-Assignment}}}
+
+\maketitle
+
+\begin{abstract}
+Translating English (Subject--Verb--Object, left-to-right) into Urdu (Subject--Object--Verb, right-to-left, morphologically rich) presents severe syntactic reordering and vocabulary sparsity challenges, compounded by noisy web-scraped parallel corpora. Using the \texttt{Helsinki-NLP/opus-100} (\texttt{en-ur}) benchmark, we execute a five-stage bitext cleaning pipeline that filters empty pairs, exact duplicates, length-ratio outliers ($>3$), sentences exceeding $30$ tokens, and non-Urdu targets, yielding a $60,000$-pair training subset alongside $1,363$ validation and $1,363$ test pairs. Shared SentencePiece Byte-Pair Encoding (BPE, $8,000$ vocabulary) reduces test out-of-vocabulary rates from $8.62\%$ (English) and $4.81\%$ (Urdu) at the word level to $0.442\%$ and $0.546\%$. A bidirectional GRU encoder-decoder with Bahdanau additive attention trained from scratch achieves $7.80$ sacreBLEU ($24.51$ chrF) under greedy decoding and $8.97$ sacreBLEU ($25.68$ chrF) with beam search ($k=4$), whereas pretrained \texttt{Helsinki-NLP/opus-mt-en-ur} attains $22.89$ sacreBLEU ($44.29$ chrF). Error analysis reveals contrasting length-bucket behavior, subword repetition loops in neural decoding, and potential OPUS domain overlap in the pretrained baseline.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Neural machine translation, English-to-Urdu, Bahdanau attention, SentencePiece BPE, beam search, MarianMT, sacreBLEU, chrF.
+\end{IEEEkeywords}
+
+\section{Data Cleaning Audit and Subword Tokenization}
+Parallel sentences in \texttt{opus-100} (\texttt{en-ur}) originate from movie subtitles, software localization strings, and religious/web texts, introducing misaligned pairs, untranslated English targets, and extreme length asymmetries. Table~\ref{tab:c1_clean} records exact pair counts after each sequential cleaning step across a $250,000$-pair raw training pool and the full $2,000$-pair official validation and test splits.
+
+\begin{table}[!t]
+\caption{Sequential Bitext Cleaning Audit and Corpus Statistics}
+\label{tab:c1_clean}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lrrr}
+\toprule
+\textbf{Pipeline Stage / Statistic} & \textbf{Train Pool} & \textbf{Validation} & \textbf{Test} \\
+\midrule
+Raw Loaded Pairs & 250,000 & 2,000 & 2,000 \\
+After Removing Empty Pairs & 250,000 & 2,000 & 2,000 \\
+After Exact Deduplication & 245,059 & 2,000 & 2,000 \\
+After Length Ratio ($\le 3.0$) Filter & 243,411 & 1,969 & 1,970 \\
+After Max $30$ Tokens/Sentence Filter & 147,984 & 1,494 & 1,490 \\
+After Urdu Script (\texttt{U+0600--U+06FF}) Check & 147,335 & 1,363 & 1,363 \\
+\midrule
+Final Subset Used for Modeling & \textbf{60,000} & \textbf{1,363} & \textbf{1,363} \\
+\midrule
+Mean / Median Word Length (English) & 13.67 / 13.0 & --- & --- \\
+Mean / Median Word Length (Urdu) & 15.81 / 15.0 & --- & --- \\
+Word-Level Vocab / Test OOV (EN) & 38,367 / 8.62\% & --- & --- \\
+Word-Level Vocab / Test OOV (UR) & 21,329 / 4.81\% & --- & --- \\
+\textbf{BPE ($8$k) Vocab / Test \texttt{<unk>} (EN / UR)} & \textbf{8,000} & --- & \textbf{0.442\% / 0.546\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\textbf{Choice of SentencePiece BPE ($8$k Vocabulary):} Urdu exhibits rich inflectional and derivational morphology across verb tenses, gender/number agreements, and postpositional case markers, producing $21,329$ surface word forms in just $60,000$ sentences and a $4.81\%$ word-level OOV rate on test data ($8.62\%$ for English). Capping a word-level vocabulary would map rare inflections to \texttt{<unk>}, destroying grammatical agreement. Training a joint $8,000$-piece SentencePiece BPE model segments stems from affixes and preserves shared numerals, punctuation, and proper nouns, cutting test \texttt{<unk>} rates by more than an order of magnitude to $0.442\%$ (English) and $0.546\%$ (Urdu) while keeping the softmax output layer compact ($8,000$ classes).
+
+\section{Model Architectures and Experimental Setup}
+We compare two sequence-to-sequence paradigms on the identical $1,363$-pair cleaned test split:
+\begin{enumerate}
+    \item \textbf{Model 1 (Trained from Scratch):} A bidirectional GRU encoder ($256$ embedding dimension, $256$ hidden units per direction, dropout $0.25$) paired with a linear bridge, Bahdanau additive attention ($128$ attention units), and a unidirectional GRU decoder ($256$ hidden units). Training runs for $10$ epochs (batch size $128$, AdamW $\text{lr}=10^{-3}$, gradient clipping $1.0$) with scheduled teacher forcing decaying linearly from $0.85$ to $0.49$. Training loss drops from $4.7379$ to $2.9670$ while validation loss improves monotonically to $6.0377$ at Epoch $10$ (Fig.~\ref{fig:c1_curves}A).
+    \item \textbf{Model 2 (Pretrained Transformer):} \texttt{Helsinki-NLP/opus-mt-en-ur} (MarianMT architecture with separate source/target SentencePiece models and $6$-layer encoder-decoder self/cross-attention) evaluated zero-shot with beam width $4$.
+\end{enumerate}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{C1_training_and_length_bleu.png}
+\caption{Training dynamics and length-stratified evaluation: (A) Model 1 training and validation cross-entropy loss across $10$ epochs on the $60,000$-pair subset, and (B) corpus sacreBLEU across short ($\le 8$ words), medium ($9$--$16$ words), and long ($\ge 17$ words) source sentences.}
+\label{fig:c1_curves}
+\end{figure*}
+
+\section{Quantitative Results and Diagnostic Analysis}
+
+\begin{table}[!t]
+\caption{Test Evaluation and Source-Length Stratified sacreBLEU ($n = 1,363$)}
+\label{tab:c1_results}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Model / Decoding} & \textbf{Overall BLEU} & \textbf{chrF} & \textbf{Short ($\le 8$w)} & \textbf{Med ($9$--$16$w)} & \textbf{Long ($\ge 17$w)} \\
+ & \textbf{($n=1,363$)} & \textbf{($n=1,363$)} & \textbf{($n=598$)} & \textbf{($n=469$)} & \textbf{($n=296$)} \\
+\midrule
+Model 1: GRU+Attn (Greedy) & 7.80 & 24.51 & 5.58 & 7.87 & 8.83 \\
+Model 1: GRU+Attn (Beam $k=4$) & \textbf{8.97} & \textbf{25.68} & \textbf{6.86} & \textbf{9.08} & \textbf{9.82} \\
+\textbf{Model 2: \texttt{opus-mt-en-ur}} & \textbf{22.89} & \textbf{44.29} & \textbf{28.60} & \textbf{23.99} & \textbf{19.23} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{C1_attention_heatmaps.png}
+\caption{Bahdanau attention alignment heatmaps from Model 1 on two test sentences: (Left) short clause \textit{``He created man''} showing non-monotonic SVO-to-SOV alignment onto \textit{``man''} before the verb \textit{``created''}, and (Right) longer multi-clause sentence showing progressive left-to-right attention drift across $24$ BPE steps.}
+\label{fig:c1_attn}
+\end{figure*}
+
+\textbf{1. Performance Gap and OPUS Contamination:} Pretrained \texttt{opus-mt-en-ur} outperforms Model 1 (Beam $k=4$) by $+13.92$ sacreBLEU ($22.89$ vs. $8.97$) and $+18.61$ chrF ($44.29$ vs. $25.68$). Three factors drive this gap: (i) \textit{Data scale and capacity}: MarianMT is a deep Transformer trained on millions of parallel sentences with dedicated source/target BPE vocabularies, whereas Model 1 is a single-layer recurrent network trained on $60,000$ noisy pairs; (ii) \textit{Syntactic reordering}: self-attention models long-range SVO-to-SOV dependencies directly, whereas a single recurrent state bottlenecks complex clauses; and (iii) \textit{Data contamination}: \texttt{Helsinki-NLP/opus-mt-en-ur} was trained on the broader OPUS repository (including OpenSubtitles, Tanzil, and GNOME/KDE localization), which shares the exact domain distribution—and potentially overlapping bitext segments—with \texttt{opus-100}, inflating its zero-shot n-gram overlap.
+
+\begin{table}[!t]
+\caption{Qualitative Error Audit Across Ten Test Sentences (M1 Beam-$4$ vs. M2)}
+\label{tab:c1_examples}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{clll}
+\toprule
+\textbf{\#} & \textbf{English Source Excerpt} & \textbf{Model 1 Behavior} & \textbf{Model 2 Behavior} \\
+\midrule
+01 & \textit{My 50 hours of community service...} & Digit repetition loop (\texttt{414141...}) & Fluent SOV structure; minor negation shift \\
+02 & \textit{UM, HE'S MY MOM'S BOYFRIEND.} & Subword loop (\texttt{UMPNDODOD...}) & Hallucinates name (\textit{Sangmin}) for \textit{UM} \\
+03 & \textit{Family lives in Kuwait. We've been...} & Drops 1st clause; hallucinates noun & Captures 2nd clause cleanly \\
+04 & \textit{He created man} & Exact semantic & syntactic match & Exact match with emphatic pronoun \\
+05 & \textit{WHEN THE SKY is split asunder,} & Lexical substitution (\textit{sun} for \textit{sky}) & Accurate Quranic register & tense \\
+06 & \textit{It is most hateful in the sight of God...} & Partial lexical match; broken syntax & Idiomatic, grammatically complete SOV \\
+07 & \textit{But why have not bracelets of gold...} & Captures core question; drops 2nd clause & Preserves full dual-clause structure \\
+08 & \textit{His heart did not lie of what he saw.} & Word repetition (\textit{dil dil}) & Accurate, concise rendering \\
+09 & \textit{Blogger Mehreen Kasana wrote...} & Character-level loop on proper noun & Hallucinates title (\textit{Prime Minister}) \\
+10 & \textit{I'm really, really scared, dad!} & Fragments pronouns; loses predicate & Matches noisy reference word-for-word \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\textbf{2. Dominant Error Modes:} Because \texttt{<unk>} generation was suppressed during decoding and BPE covers $99.5\%$ of tokens, \texttt{<unk>} errors are absent; instead, \textbf{subword repetition loops} and \textbf{word-order/clause truncation} dominate Model 1 (Table~\ref{tab:c1_examples}). Rare numbers or unseen proper nouns trigger degenerate autoregressive loops (Examples \#1: \texttt{4141411111}, \#2: \texttt{UMPNDODODODME}, \#9: \texttt{blekiksikrik...}). On short religious/declarative clauses (Example \#4: \textit{``He created man''}), Bahdanau attention correctly reorders SVO to SOV (Fig.~\ref{fig:c1_attn}, Left), but on multi-clause sentences it drops the opening clause and hallucinates unrelated nouns (Example \#3). Even Model 2 exhibits occasional proper-noun hallucination on out-of-domain entities (substituting \textit{Sangmin} for \textit{UM} in \#2 and \textit{Prime Minister} for \textit{Blogger Mehreen Kasana} in \#9) and inherits noisy literal artifacts from subtitle references (\#10).
+
+\textbf{3. Impact of Sentence Length and Beam Search ($k=4$):} Remarkably, Model 1 and Model 2 display opposite trends across source-length buckets (Table~\ref{tab:c1_results} and Fig.~\ref{fig:c1_curves}B). Model 2 peaks on short sentences ($28.60$ BLEU for $\le 8$ words) and declines to $19.23$ BLEU on long sentences ($\ge 17$ words) due to compounding clause reordering complexity. Conversely, Model 1 scores lowest on short sentences ($6.86$ BLEU) because the short bucket is heavily populated by noisy, idiosyncratic conversational subtitles (e.g., \#2, \#10) where repetition loops severely penalize brevity, whereas the long bucket ($\ge 17$ words, $9.82$ BLEU) contains formal, formulaic religious/literary prose (e.g., \#6, \#7) whose recurring boilerplate templates Model 1 memorizes more reliably. Finally, **beam search ($k=4$)** consistently outperforms greedy decoding across every single length bucket, lifting overall sacreBLEU from $7.80$ to $8.97$ ($+1.17$ BLEU, $+15.0\%$ relative gain) and chrF from $24.51$ to $25.68$ by pruning locally tempting subword loops in favor of globally higher-probability Urdu sequences.
+
+\begin{thebibliography}{00}
+\bibitem{bahdanau2015} D. Bahdanau, K. Cho, and Y. Bengio, ``Neural machine translation by jointly learning to align and translate,'' in \textit{Proc. Int. Conf. Learn. Represent. (ICLR)}, 2015.
+\bibitem{kudo2018} T. Kudo and J. Richardson, ``SentencePiece: A simple and language independent subword tokenizer and detokenizer for neural text processing,'' in \textit{Proc. EMNLP: System Demonstrations}, 2018, pp. 66--71.
+\bibitem{tiedemann2020} J. Tiedemann and S. Thottingal, ``OPUS-MT -- Building open translation services for the world,'' in \textit{Proc. 22nd Annu. Conf. Eur. Assoc. Mach. Transl. (EAMT)}, 2020, pp. 479--480.
+\end{thebibliography}
+
+\end{document}
