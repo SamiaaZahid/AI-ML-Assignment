@@ -1,0 +1,136 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xcolor}
+
+\begin{document}
+
+\title{Predicting Star Ratings of E-Commerce Clothing Reviews \\  (Task B3)}
+
+\author{\IEEEauthorblockN{Samia Zahid}
+\IEEEauthorblockA{70177711 $\cdot$ BS Robotics and AI \\
+Department of Intelligent Systems, The University of Lahore \\
+GitHub: https://github.com/SamiaaZahid/AI-ML-Assignment}}
+
+
+\maketitle
+
+\begin{abstract}
+Predicting multi-class star ratings from apparel customer reviews is challenged by severe positive skew and subjective boundaries between adjacent ratings. Using the Women's E-Commerce Clothing Reviews dataset ($23,486$ raw records; $22,642$ cleaned reviews across ratings $1$--$5$, with $55.39\%$ five-star reviews and only $3.63\%$ one-star reviews), we strictly exclude \texttt{Recommended IND} prior to feature engineering and apply a stratified $70/15/15$ split. Fusing $15,000$-feature sublinear TF-IDF text representations with numeric metadata (\texttt{Age}, log positive feedback, and review length metrics) and one-hot product taxonomy (\texttt{Division}, \texttt{Department}, \texttt{Class}), class-weighted Logistic Regression achieves the top 5-class Macro-F1 of $0.4708$ (Accuracy $0.6232$, Ordinal MAE $0.4601$). Modality ablation confirms complementary value from structured metadata over text alone ($+0.0059$ Macro-F1), while collapsing ratings into three sentiment tiers (Negative $1$--$2$, Neutral $3$, Positive $4$--$5$) raises Macro-F1 to $0.6267$ and Accuracy to $0.8084$.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Ordinal classification, macro-F1, class weighting, TF-IDF, modality ablation, sentiment re-framing, apparel reviews.
+\end{IEEEkeywords}
+
+\section{Introduction, Leakage Rule, and EDA}
+Apparel e-commerce platforms rely on star ratings to rank items and guide shoppers. After dropping rows with empty review text and merging \texttt{Title} with \texttt{Review Text}, $22,642$ records remain out of $23,486$ raw rows.
+
+\textbf{Leakage Rule:} \texttt{Recommended IND} is strictly removed before any feature construction or splitting because a customer enters their recommendation alongside the star rating at submission time, making it unavailable when predicting ratings for new or unrated reviews.
+
+\begin{table}[htbp]
+\caption{Rating Distribution, Review Length, and Department Averages}
+\label{tab:b3_eda}
+\centering
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{lrrrr}
+\toprule
+\textbf{Rating / Dept} & \textbf{Count} & \textbf{Share (\%)} & \textbf{Mean Words} & \textbf{Mean Rating} \\
+\midrule
+1-Star & 821 & 3.63 & 61.42 & -- \\
+2-Star & 1,549 & 6.84 & 65.34 & -- \\
+3-Star & 2,823 & 12.47 & 67.61 & -- \\
+4-Star & 4,908 & 21.68 & 66.46 & -- \\
+\textbf{5-Star} & \textbf{12,541} & \textbf{55.39} & 60.60 & -- \\
+\midrule
+Trend & 118 & 0.52 & -- & 3.839 \\
+Dresses & 6,146 & 27.14 & -- & 4.139 \\
+Tops & 10,048 & 44.38 & -- & 4.158 \\
+Jackets & 1,002 & 4.43 & -- & 4.254 \\
+Intimate & 1,653 & 7.30 & -- & 4.271 \\
+Bottoms & 3,662 & 16.17 & -- & \textbf{4.279} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+Table~\ref{tab:b3_eda} and Fig.~\ref{fig:b3_eda} summarize the dataset structure. Ratings are strongly skewed toward $5$-star reviews ($12,541$ reviews, $55.39\%$), whereas $1$-star ($3.63\%$) and $2$-star ($6.84\%$) reviews form small minorities. Neutral $3$-star reviews have the highest mean length ($67.61$ words, median $68.0$), while $5$-star reviews are slightly more concise ($60.60$ words, median $58.0$). Reviewer \texttt{Age} spans $18$ to $99$ years (mean $43.28$, SD $12.33$, median $41.00$), and mean ratings range from $3.839$ in \texttt{Trend} to $4.279$ in \texttt{Bottoms} (with $13$ uncategorized \texttt{NaN} rows having mean $5.000$).
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{B3_eda_overview.png}
+\caption{Exploratory analysis of cleaned clothing reviews ($n = 22,642$): (A) star rating skew across classes $1$--$5$, (B) review word-count distributions per rating, and (C) mean star rating across departments.}
+\label{fig:b3_eda}
+\end{figure*}
+
+\section{Features, Split, and Modeling Setup}
+We construct a unified feature pipeline without \texttt{Recommended IND}:
+\begin{enumerate}
+    \item \textbf{Text Features:} Lowercased, HTML-stripped merged review text vectorized via TF-IDF (`max\_features=15000`, `ngram\_range=(1, 2)`, `sublinear\_tf=True`, English stop words removed).
+    \item \textbf{Structured Features:} Median-imputed and standardized \texttt{Age}, $\log(1+\text{Positive Feedback Count})$, \texttt{word\_count}, and $\log(1+\text{char\_count})$, concatenated with one-hot encoded \texttt{Division}, \texttt{Department}, and \texttt{Class}.
+\end{enumerate}
+
+Data is partitioned via a stratified $70/15/15$ split ($\text{SEED}=42$). We evaluate Logistic Regression ($C=2.0$), Linear SVM ($C=0.5$), and LightGBM ($250$ trees, learning rate $0.08$, $31$ leaves) both without and with `class\_weight='balanced'`.
+
+\section{Results, Ablation, 3-Class Framing, and Error Analysis}
+
+\begin{table}[htbp]
+\caption{5-Class Test Results, Modality Ablation, and 3-Class Framing}
+\label{tab:b3_results}
+\centering
+\resizebox{\columnwidth}{!}{
+\begin{tabular}{llcccc}
+\toprule
+\textbf{Experiment / Modality} & \textbf{Model (Weighted)} & \textbf{Acc} & \textbf{Macro-F1} & \textbf{Wtd-F1} & \textbf{MAE} \\
+\midrule
+5-Class Combined & LogReg (No) & 0.6453 & 0.4213 & 0.6171 & 0.4583 \\
+\textbf{5-Class Combined} & \textbf{LogReg (Yes)} & 0.6232 & \textbf{0.4708} & \textbf{0.6310} & \textbf{0.4601} \\
+5-Class Combined & Linear SVM (No) & 0.6429 & 0.4277 & 0.6161 & 0.4631 \\
+5-Class Combined & Linear SVM (Yes) & 0.6306 & 0.4440 & 0.6231 & 0.4666 \\
+5-Class Combined & LightGBM (No) & 0.6370 & 0.4175 & 0.6107 & 0.4681 \\
+5-Class Combined & LightGBM (Yes) & 0.6167 & 0.4552 & 0.6191 & 0.4725 \\
+\midrule
+Ablation: Structured-Only & LogReg (Yes) & 0.2811 & 0.2002 & 0.3237 & 1.5140 \\
+Ablation: Text-Only & LogReg (Yes) & 0.6191 & 0.4649 & 0.6281 & 0.4592 \\
+\textbf{Ablation: Combined} & \textbf{LogReg (Yes)} & \textbf{0.6232} & \textbf{0.4708} & \textbf{0.6310} & 0.4601 \\
+\midrule
+\textbf{3-Class Re-Framing (1--2 / 3 / 4--5)} & \textbf{LogReg (Yes)} & \textbf{0.8084} & \textbf{0.6267} & \textbf{0.8194} & \textbf{0.2187} \\
+\bottomrule
+\end{tabular}
+}
+\end{table}
+
+\textbf{Class Weighting and Per-Class Recall:} As shown in Table~\ref{tab:b3_results} and Fig.~\ref{fig:b3_diag}C, enabling `class\_weight='balanced'` slightly lowers raw accuracy for Logistic Regression ($0.6453 \to 0.6232$) while substantially boosting minority-class recall: $1$-star recall rises from $0.163$ to $0.366$, $2$-star from $0.177$ to $0.332$, $3$-star from $0.403$ to $0.458$, and $4$-star from $0.345$ to $0.448$, increasing Macro-F1 from $0.4213$ to $\mathbf{0.4708}$.
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{B3_diagnostics_and_ablation.png}
+\caption{Test set evaluation for Task B3: (A) $5\times 5$ confusion matrix of class-weighted Logistic Regression, (B) 3-way modality ablation (Macro-F1 and Ordinal MAE), and (C) per-class recall with vs. without class weighting.}
+\label{fig:b3_diag}
+\end{figure*}
+
+\textbf{Most Confused Adjacent Ratings:} From the $5\times 5$ confusion matrix (Fig.~\ref{fig:b3_diag}A), the heaviest confusion occurs between \textbf{$4$-star and $5$-star} ($237$ true $4$-star predicted as $5$-star; $344$ true $5$-star predicted as $4$-star) and between \textbf{$2$-star and $3$-star} ($101$ true $2$-star predicted as $3$-star; $70$ true $3$-star predicted as $2$-star). This reflects genuine \emph{label subjectivity} rather than pure model failure: shoppers use different personal thresholds for ``very good'' ($4\star$) versus ``exceptional'' ($5\star$), or ``flawed but wearable'' ($2\star$--$3\star$).
+
+\textbf{Do Structured Features Add Value Beyond Text?} Yes, modestly and consistently. Structured features alone achieve only $0.2002$ Macro-F1 and $1.5140$ MAE because metadata lacks sentiment polarity. Adding structured features to TF-IDF text raises Macro-F1 from $0.4649$ to $\mathbf{0.4708}$ ($+0.0059$) and Weighted-F1 from $0.6281$ to $\mathbf{0.6310}$, helping disambiguate product categories and reviewer patterns when text cues are mild.
+
+\textbf{Is 3-Class Framing More Useful for Business?} Yes. Grouping ratings into Negative ($1$--$2$), Neutral ($3$), and Positive ($4$--$5$) increases Accuracy to $\mathbf{0.8084}$, Macro-F1 to $\mathbf{0.6267}$ ($+0.1559$ over 5-class), and cuts error magnitude nearly in half (MAE $0.2187$). For merchandising teams, separating actionable dissatisfaction (Negative) and mixed sizing/fit feedback (Neutral) from satisfied buyers (Positive) is cleaner and more reliable than forcing noisy $4$-vs-$5$ distinctions.
+
+\textbf{Three Misclassified Test Reviews:} All three sampled errors from the 5-class model are in \texttt{Tops} where true $5$-star reviews were predicted as $4$-star:
+\begin{enumerate}
+    \item \emph{True 5, Pred 4 (Tops):} ``A nice surprise. I don't normally spend so much on t shirts but this one is worth it...'' --- A measured, understated tone (``nice surprise'', ``worth it'') matches typical $4$-star phrasing rather than enthusiastic $5$-star superlatives.
+    \item \emph{True 5, Pred 4 (Tops):} ``Gorgeous and feminine. I love this top but make sure to size down!... returned for an xs...'' --- Mentioning sizing trouble and returning for another size introduces friction cues commonly associated with lower ratings despite final satisfaction.
+    \item \emph{True 5, Pred 4 (Tops):} ``Really cute top, the material is soft and feels like great quality. love the loose cut...'' --- Affectionate wording (``really cute'', ``love'') is tempered by modest phrasing (``feels like great quality''), sitting near the $4$/$5$ decision boundary.
+\end{enumerate}
+
+\begin{thebibliography}{00}
+\bibitem{mcauley2013} J. McAuley and J. Leskovec, ``Hidden factors and hidden topics: Understanding rating dimensions with review text,'' in \textit{Proc. 7th ACM Conf. Recommender Systems (RecSys)}, 2013, pp. 165--172.
+\bibitem{pang2005} B. Pang and L. Lee, ``Seeing stars: Exploiting class relationships for sentiment categorization with respect to rating scales,'' in \textit{Proc. 43rd Annu. Meeting ACL}, 2005, pp. 115--124.
+\bibitem{sokolova2009} M. Sokolova and G. Lapalme, ``A systematic analysis of performance measures for classification tasks,'' \textit{Inf. Process. Manag.}, vol. 45, no. 4, pp. 427--437, 2009.
+\end{thebibliography}
+
+\end{document}
