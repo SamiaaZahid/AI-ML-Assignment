@@ -1,5 +1,7 @@
 # AI-101 Machine Learning Assignment (70177711)
 
+![License: MIT](https://img.shields.io/badge/License-MIT-1f6feb?style=flat-square) ![Language: Python](https://img.shields.io/badge/Language-Python-3776ab?style=flat-square)
+
 - **Student Name:** Samia Zahid
 - **SAP ID:** 70177711
 - **Program:** BS Robotics and AI — Section C
